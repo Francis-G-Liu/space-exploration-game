@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<canvas id="game" aria-label="Starlight Cartographer: pilot a survey ship across an uncharted star system, scan for planets and sites, survey all 11 of them, and complete the chart before your fuel runs out"></canvas>
+<canvas id="game" aria-label="Starlight Cartographer: pilot a survey ship across an uncharted star system, scan for planets and sites, survey all 13 of them across three sectors, and complete the chart before your fuel runs out"></canvas>
 
 <div id="hud" class="hidden">
   <div id="topbar">
@@ -27,16 +27,18 @@
     <div class="stat chart-stat">
       <span class="stat-label">CHART</span>
       <span class="chart-pips" id="chart-pips"></span>
-      <span class="stat-value" id="sites-value">0/11</span>
+      <span class="stat-value" id="sites-value">0/13</span>
     </div>
     <div class="stat"><span class="stat-label">TIME</span><span class="stat-value" id="time-value">0:00</span></div>
     <div class="stat"><span class="stat-label">SCORE</span><span class="stat-value" id="score-value">0</span></div>
   </div>
 
   <div id="objective">
-    <div id="objective-kicker">NEXT OBJECTIVE</div>
+    <div id="objective-kicker">NEXT OBJECTIVE · <span id="contract-value">SURVEYOR</span></div>
     <div id="objective-main">Press Space to scan for contacts</div>
     <div id="objective-sub">Uncharted sites hide beyond scanner range — fly out and sweep.</div>
+    <div id="objective-reserve" class="reserve"></div>
+    <div id="sector-strip"></div>
     <div id="buffs"></div>
   </div>
 
@@ -67,17 +69,18 @@
   <div class="panel chart-panel">
     <div class="chart-head">
       <h2>STAR CHART — MERIDIAN REACH</h2>
-      <div id="chart-progress"><span id="chart-progress-fill"></span><span id="chart-progress-label">CHART 0/11</span></div>
+      <div id="chart-progress"><span id="chart-progress-fill"></span><span id="chart-progress-label">CHART 0/13</span></div>
     </div>
-    <canvas id="chart-canvas" width="780" height="520"></canvas>
+    <canvas id="chart-canvas" width="800" height="540"></canvas>
     <div class="chart-legend">
       <span><i class="dot gold"></i> surveyed (numbered in order)</span>
       <span><i class="dot pale"></i> revealed, unsurveyed</span>
       <span><i class="dot faint"></i> unscanned contact</span>
       <span><i class="dot neb"></i> radiation nebula</span>
+      <span><i class="dot wind"></i> solar-wind lane</span>
       <span id="chart-next"></span>
     </div>
-    <p class="chart-note">Every survey triangulates the nearest hidden contact — charting one site lights the way to the next. Press M or Esc to return to the helm.</p>
+    <p class="chart-note">Three sectors ring Port Meridian — finish a sector for its chart bonus. Every survey triangulates the nearest hidden contact. Press M or Esc to return to the helm.</p>
   </div>
 </div>
 
@@ -90,6 +93,7 @@
     <p id="discovery-text">—</p>
     <div id="discovery-yield">—</div>
     <div id="discovery-boon" class="hidden"></div>
+    <div id="discovery-sector" class="hidden"></div>
     <div id="discovery-next"></div>
     <button id="discovery-close" type="button">Continue survey (E)</button>
   </div>
@@ -97,19 +101,24 @@
 
 <div id="start" class="overlay start-overlay">
   <div class="panel start-panel">
-    <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7</div>
+    <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7 · THIRD EDITION</div>
     <h1>STARLIGHT CARTOGRAPHER</h1>
-    <p class="mission-line">Survey all <strong>11 sites</strong> of the uncharted Meridian Reach — and bring the chart home before your tanks run dry.</p>
+    <p class="mission-line">Survey all <strong>13 sites</strong> of the uncharted Meridian Reach, sector by sector — and bring the chart home before your tanks run dry.</p>
     <div class="steps-strip">
       <div class="step-card"><span class="step-num">1</span><b>SCAN</b><span>Space sweeps for hidden planets &amp; sites</span></div>
       <div class="step-arrow">→</div>
-      <div class="step-card"><span class="step-num">2</span><b>FLY</b><span>WASD thrust &amp; drift, or click to set a course</span></div>
+      <div class="step-card"><span class="step-num">2</span><b>FLY</b><span>WASD thrust &amp; drift — ride solar wind, slingshot giants</span></div>
       <div class="step-arrow">→</div>
       <div class="step-card"><span class="step-num">3</span><b>SURVEY</b><span>Hold the orbit ring, press E — each site reveals the next</span></div>
     </div>
+    <div class="contract-strip">
+      <button type="button" class="contract-card selected" data-contract="surveyor"><b>SURVEYOR</b><span>The full chart, flown clean. Balanced pay, standard tanks.</span></button>
+      <button type="button" class="contract-card" data-contract="streak"><b>STREAK RUNNER</b><span>Never dock. Streaks pay +40% a link; a no-dock finish boosts your grade.</span></button>
+      <button type="button" class="contract-card" data-contract="deep"><b>DEEP REACH</b><span>Outer Dark pays double data. Thinner tanks — wind and gravity carry you.</span></button>
+    </div>
     <div class="goal-box">
-      <div><strong>ROUTE IS THE GAME</strong> Fuel burns with every thrust. Ice shards refuel you; Port Meridian refills and repairs — but docking resets your survey streak, and streaks multiply data.</div>
-      <div><strong>DANGER</strong> Radiation nebulae chew the hull; asteroids hit hard. The far sites pay the most — if you can reach them.</div>
+      <div><strong>ROUTE IS THE GAME</strong> The objective card prices every leg in fuel and warns when home is out of reach. Ice shards refuel you; Port Meridian refills and repairs — but docking resets your survey streak, and streaks multiply data.</div>
+      <div><strong>THE REACH PAYS FOR DISTANCE</strong> Finish the Inner Shoals, Middle Verge and Outer Dark for sector bonuses. Radiation nebulae chew the hull; asteroids hit hard; salvage beacons reward a detour.</div>
     </div>
     <div class="controls-grid">
       <div><span class="key">W A S D</span> thrust (ship drifts)</div>
@@ -119,7 +128,7 @@
       <div><span class="key">Click</span> set course (autopilot)</div>
       <div><span class="key">Wheel</span> zoom · <span class="key">M</span> star chart</div>
       <div><span class="key">P</span> pause · <span class="key">R</span> restart</div>
-      <div><span class="key">0</span> mute · <span class="key">Esc</span> close panels</div>
+      <div><span class="key">1 2 3</span> pick contract · <span class="key">0</span> mute</div>
     </div>
     <button id="launch" type="button">Launch survey</button>
     <p class="tiny">Keyboard + mouse · works fully offline · every discovery is logged on your chart</p>

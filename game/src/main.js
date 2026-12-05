@@ -1,8 +1,9 @@
 // main.js — Starlight Cartographer: game state, loop, rules of play.
 // One job: run the survey.
 
-import { buildWorld, surveyableCount, nearestHiddenSite, nearestObjective, WORLD_W, WORLD_H } from './world.js';
+import { buildWorld, surveyableCount, nearestHiddenSite, nearestObjective, sectorProgress, SECTORS, WORLD_W, WORLD_H } from './world.js';
 import { makeShip, updateShip, runScan, dockAtPort, orbitSite, scoreOf, speedOf, applyBoon, gradeOf, SHARD_FUEL } from './ship.js';
+import { contractById, reserveVerdict, dataPayout } from './routes.js';
 import { makeCamera, followCamera, drawScene, drawChart } from './render.js';
 import { makeFx, burst, surveyMote, thrustSpark, floater, ping, addShake, updateFx } from './fx.js';
 import * as hud from './hud.js';
@@ -25,6 +26,8 @@ const state = {
   elapsed: 0, time: 0, logEntries: [], route: [],
   nebulaWarned: 0, strandedTimer: 0, coachStep: 1, hasFlown: false,
   viewW: 1280, viewH: 720, shotHold: null,
+  contract: contractById(params.get('contract') || 'surveyor'),
+  sectorBonus: 0, sectorsDone: new Set(),
 };
 
 function resize() {
@@ -40,6 +43,13 @@ resize();
 function surveyedCount() { return state.world.sites.filter((s) => !s.home && s.surveyed).length; }
 function hiddenLeft() { return state.world.sites.filter((s) => !s.home && !s.revealed).length; }
 function objective() { return nearestObjective(state.world, state.ship); }
+function scoreNow() {
+  return scoreOf(state.ship, surveyedCount(), state.elapsed, state.sectorBonus, state.contract);
+}
+function verdictNow() {
+  const target = objective();
+  return target ? reserveVerdict(state.world, state.ship, target) : null;
+}
 
 function log(html, kind = '') {
   state.logEntries.push(html);
@@ -49,46 +59,58 @@ function log(html, kind = '') {
 function newSurvey() {
   state.world = buildWorld(seed);
   const home = state.world.sites[0];
-  state.ship = makeShip(home);
+  state.ship = makeShip(home, state.contract);
   state.cam = makeCamera();
   state.cam.x = state.ship.x; state.cam.y = state.ship.y;
   state.fx = makeFx();
   state.elapsed = 0; state.logEntries = []; state.route = [];
   state.nebulaWarned = 0; state.strandedTimer = 0;
   state.coachStep = 1; state.hasFlown = false;
+  state.sectorBonus = 0; state.sectorsDone = new Set();
   hud.clearLog();
   hud.hideEnd(); hud.hideDiscovery(); hud.hideChart(); hud.showPaused(false);
   hud.updateCoach(1);
 }
 
 function startGame() {
-  if (!shot) audio.initAudio(); // screenshot scenes run without a user gesture
+  if (!shot) audio.initAudio();
   newSurvey();
   state.mode = 'play';
   hud.hideStart(); hud.showHud();
-  log('<b>Survey launched.</b> Chart all 11 sites of the Meridian Reach.', 'gold');
+  log(`<b>Survey launched — ${state.contract.name}.</b> Chart all 13 sites of the Meridian Reach.`, 'gold');
   log('Two contacts already on the chart. Press <b>Space</b> to scan for more.');
   hud.setPrompt('Step 1 — press Space to scan');
 }
 
-// Instant survey used by the screenshot scenes: same bookkeeping as a
-// flown survey (streak, boon, chain reveal), minus the flight.
+function checkSector(site) {
+  const progress = sectorProgress(state.world, site.sector);
+  if (progress.done >= progress.total && !state.sectorsDone.has(site.sector)) {
+    state.sectorsDone.add(site.sector);
+    const sector = SECTORS.find((s) => s.id === site.sector);
+    state.sectorBonus += sector.bonus;
+    audio.playSector();
+    log(`<b>${sector.label} complete.</b> Sector bonus +${sector.bonus} score.`, 'gold');
+    return `${sector.label} COMPLETE — SECTOR BONUS +${sector.bonus}`;
+  }
+  return null;
+}
+
 function surveySiteInstant(site) {
   const ship = state.ship;
   site.revealed = true; site.surveyed = true;
   site.surveyOrder = surveyedCount();
   ship.streak += 1; ship.bestStreak = Math.max(ship.bestStreak, ship.streak);
-  const dataGain = Math.round(site.data * (1 + 0.25 * Math.min(4, ship.streak - 1)));
+  const dataGain = dataPayout(state.contract, site, ship.streak);
   ship.data += dataGain;
   ship.alloys += site.alloys;
-  ship.fuel = Math.min(100, ship.fuel + site.fuel);
-  applyBoon(ship, site);
+  ship.fuel = Math.min(ship.maxFuel, ship.fuel + site.fuel);
+  applyBoon(ship, site, state.world);
   state.route.push({ order: site.surveyOrder, name: site.name, when: hud.formatTime(state.elapsed) });
   log(`<b>${site.name}</b> surveyed — ${site.kind}. +${dataGain} data${site.alloys ? `, +${site.alloys} alloys` : ''}${site.fuel ? `, +${site.fuel} fuel` : ''}.`, 'gold');
+  checkSector(site);
   return triangulate(site);
 }
 
-// A finished survey triangulates the nearest hidden contact.
 function triangulate(fromSite) {
   const next = nearestHiddenSite(state.world, fromSite.x, fromSite.y);
   if (next) {
@@ -103,20 +125,22 @@ function endGame(win, title, text) {
   state.mode = 'end';
   audio.playEnd(win);
   audio.setThrustLevel(0);
-  hud.updateCoach(4); // the coach has nothing left to teach
+  hud.updateCoach(4);
   const surveyed = surveyedCount();
   const total = surveyableCount(state.world);
-  const score = scoreOf(state.ship, surveyed, state.elapsed) + (win ? 500 : 0);
-  const { grade, rank } = gradeOf(state.ship, surveyed, total, state.elapsed, win);
+  let score = scoreNow() + (win ? 500 : 0);
+  if (win && state.contract.noDockBonus && state.ship.dockCount === 0) score += 400;
+  const { grade, rank } = gradeOf(state.ship, surveyed, total, state.elapsed, win, state.contract);
   if (win) burst(state.fx, state.ship.x, state.ship.y, 60, '242,193,78', 240, 1.2, 3.4);
   hud.showEnd({
-    win, title, text, grade, rank,
+    win, title, text, grade, rank, contractName: state.contract.name,
     route: state.route,
     stats: [
       ['SITES SURVEYED', `${surveyed}/${total}`],
       ['DATA', state.ship.data],
       ['ALLOYS', state.ship.alloys],
       ['BEST STREAK', `×${Math.max(1, state.ship.bestStreak)}`],
+      ['SECTORS DONE', `${state.sectorsDone.size}/3`],
       ['FUEL LEFT', Math.ceil(state.ship.fuel)],
       ['HULL', Math.ceil(state.ship.hull)],
       ['TIME', hud.formatTime(state.elapsed)],
@@ -130,18 +154,18 @@ function endGame(win, title, text) {
 function checkEnd() {
   const ship = state.ship;
   if (surveyedCount() >= surveyableCount(state.world)) {
-    log('<b>All 11 sites surveyed.</b> The Meridian Reach is charted.', 'gold');
-    endGame(true, 'The Reach is charted', 'Every site surveyed, every light named. The Meridian Survey Service stamps your chart COMPLETE — and somewhere out there, the Far Lantern still burns for the next cartographer.');
+    log('<b>All 13 sites surveyed.</b> The Meridian Reach is charted.', 'gold');
+    endGame(true, 'The Reach is charted', 'Every site surveyed, every light named, all three sectors stamped complete. The Meridian Survey Service files your chart — and somewhere out there, the Far Lantern still burns for the next cartographer.');
     return;
   }
   if (ship.hull <= 0) {
     endGame(false, 'The Cartographer is lost', 'Hull failure in the dark. Your partial chart drifts home on an emergency beacon — the Reach keeps its remaining secrets a little longer.');
     return;
   }
-  if (ship.fuel <= 0 && speedOf(ship) < 14) {
+  if (ship.fuel <= 0 && speedOf(ship) < 14 && !ship.inLane) {
     state.strandedTimer += 1 / 60;
     if (state.strandedTimer > 1.2) {
-      endGame(false, 'Stranded among the stars', 'The tanks are dry and the ship drifts silent. A rescue tug will come — eventually. Next time, mind the ice shards and the long burns home.');
+      endGame(false, 'Stranded among the stars', 'The tanks are dry and the ship drifts silent. A rescue tug will come — eventually. Next time, mind the ice shards, the wind lanes and the long burns home.');
     }
   } else state.strandedTimer = 0;
 }
@@ -154,6 +178,20 @@ function handleEvents(events) {
       burst(state.fx, ev.x, ev.y, 16, '140,230,255', 150, 0.6, 2.6);
       floater(state.fx, ship.x, ship.y - 34, `+${SHARD_FUEL} FUEL`, '#8fe9ff');
       log(`Ice shard harvested: <b>+${SHARD_FUEL} fuel</b>.`);
+    } else if (ev.type === 'beacon') {
+      audio.playContact();
+      burst(state.fx, ev.x, ev.y, 22, '242,193,78', 180, 0.8, 3);
+      floater(state.fx, ship.x, ship.y - 34, `SALVAGE +${ev.alloys} ALLOYS`, '#ffe9b0');
+      log(`Salvage beacon recovered: <b>+${ev.alloys} alloys, +8 fuel</b>.`, 'gold');
+    } else if (ev.type === 'comet') {
+      audio.playPickup();
+      burst(state.fx, ev.x, ev.y, 26, '190,240,255', 200, 0.8, 3);
+      floater(state.fx, ship.x, ship.y - 34, 'COMET +20 FUEL', '#bfefff');
+      log('Comet intercepted: <b>+20 fuel</b> skimmed from its tail.');
+    } else if (ev.type === 'sling') {
+      audio.playSling();
+      floater(state.fx, ship.x, ship.y - 38, 'SLINGSHOT!', '#cfc4ff');
+      log(`Gravity slingshot around <b>${ev.site.name}</b> — free speed.`);
     } else if (ev.type === 'hit') {
       audio.playHit();
       addShake(state.fx, 7);
@@ -178,12 +216,13 @@ function handleEvents(events) {
       burst(state.fx, site.x, site.y, 46, '242,193,78', 230, 1.1, 3.2);
       burst(state.fx, ship.x, ship.y, 24, '79,227,193', 170, 0.9, 2.8);
       floater(state.fx, site.x, site.y - site.radius - 30, `+${ev.dataGain} DATA`, '#4fe3c1');
-      const boon = applyBoon(ship, site);
+      const boon = applyBoon(ship, site, state.world);
       if (boon) { audio.playBoon(); log(`<b>Boon:</b> ${boon.label}.`, 'gold'); }
       log(`<b>${site.name}</b> surveyed — ${site.kind}. +${ev.dataGain} data${site.alloys ? `, +${site.alloys} alloys` : ''}${site.fuel ? `, +${site.fuel} fuel` : ''}${ship.streak > 1 ? ` · streak ×${ship.streak}` : ''}.`, 'gold');
+      const sectorDone = checkSector(site);
       const nextSite = triangulate(site);
       state.coachStep = 4; hud.updateCoach(4);
-      hud.showDiscovery(site, { surveyed: surveyedCount(), total: surveyableCount(state.world), dataGain: ev.dataGain, boon, nextSite });
+      hud.showDiscovery(site, { surveyed: surveyedCount(), total: surveyableCount(state.world), dataGain: ev.dataGain, boon, nextSite, sectorDone });
       state.mode = 'discovery';
     }
   }
@@ -221,8 +260,16 @@ function doInteract() {
   }
 }
 
+function pickContract(id) {
+  state.contract = contractById(id);
+  hud.markContract(state.contract.id);
+}
+
 function onAction(code) {
   if (state.mode === 'start') {
+    if (code === 'Digit1') pickContract('surveyor');
+    if (code === 'Digit2') pickContract('streak');
+    if (code === 'Digit3') pickContract('deep');
     if (code === 'Enter' || code === 'Space') startGame();
     return;
   }
@@ -261,6 +308,10 @@ document.getElementById('again').addEventListener('click', startGame);
 document.getElementById('discovery-close').addEventListener('click', () => {
   hud.hideDiscovery(); if (state.mode === 'discovery') { state.mode = 'play'; checkEnd(); }
 });
+for (const card of document.querySelectorAll('.contract-card')) {
+  card.addEventListener('click', () => pickContract(card.dataset.contract));
+}
+hud.markContract(state.contract.id);
 
 function screenToWorld(sx, sy) {
   return {
@@ -271,8 +322,9 @@ function screenToWorld(sx, sy) {
 
 function refreshHud() {
   const surveyed = surveyedCount();
-  hud.updateHud(state.ship, surveyed, surveyableCount(state.world), state.elapsed, scoreOf(state.ship, surveyed, state.elapsed));
-  hud.updateObjective(objective(), state.ship, surveyed, surveyableCount(state.world), hiddenLeft());
+  hud.updateHud(state.ship, surveyed, surveyableCount(state.world), state.elapsed, scoreNow(), state.contract);
+  hud.updateObjective(objective(), state.ship, surveyed, surveyableCount(state.world), hiddenLeft(), verdictNow());
+  hud.updateSectors(SECTORS.map((s) => ({ label: s.label, ...sectorProgress(state.world, s.id) })));
 }
 
 let last = performance.now();
@@ -284,16 +336,15 @@ function frame(now) {
   if (!state.world) { newSurvey(); state.cam.x = state.ship.x; state.cam.y = state.ship.y; }
 
   if (state.mode === 'start') {
-    // Attract mode: the Reach drifts slowly behind the briefing panel.
-    state.cam.x = WORLD_W * 0.5 + Math.cos(state.time * 0.05) * 700;
-    state.cam.y = WORLD_H * 0.5 + Math.sin(state.time * 0.037) * 480;
-    state.cam.zoom = 0.62;
+    state.cam.x = WORLD_W * 0.5 + Math.cos(state.time * 0.05) * 760;
+    state.cam.y = WORLD_H * 0.5 + Math.sin(state.time * 0.037) * 520;
+    state.cam.zoom = 0.6;
   }
 
   if (state.mode === 'play') {
     state.elapsed += dt;
     const wheel = takeWheel();
-    if (wheel) state.cam.zoom = Math.max(0.55, Math.min(1.7, state.cam.zoom * (wheel > 0 ? 0.88 : 1.14)));
+    if (wheel) state.cam.zoom = Math.max(0.5, Math.min(1.7, state.cam.zoom * (wheel > 0 ? 0.88 : 1.14)));
     const click = takeClick();
     if (click && !hud.chartOpen()) {
       const w = screenToWorld(click.x, click.y);
@@ -307,7 +358,7 @@ function frame(now) {
       if (state.coachStep === 2) { state.coachStep = 3; hud.updateCoach(3); }
     }
     const events = [];
-    updateShip(state.ship, state.world, thrust, boosting(), dt, events);
+    updateShip(state.ship, state.world, thrust, boosting(), dt, events, state.contract);
     if (state.shotHold) state.shotHold();
     handleEvents(events);
     if (state.ship.thrustLevel > 0) thrustSpark(state.fx, state.ship);
@@ -315,33 +366,28 @@ function frame(now) {
     audio.setThrustLevel(state.ship.thrustLevel);
     followCamera(state.cam, state.ship, state.viewW, state.viewH, dt);
 
-    // Context prompt
     const site = orbitSite(state.ship, state.world);
     if (state.ship.surveying) hud.setPrompt(`Surveying ${state.ship.surveying.name}… ${Math.floor(state.ship.surveyProgress * 100)}%`);
+    else if (state.coachStep === 1) hud.setPrompt('Step 1 — press Space to scan');
     else if (site && site.home) hud.setPrompt('Press E to dock — refuel & repair');
     else if (site && !site.surveyed) hud.setPrompt(speedOf(state.ship) > 150 ? `Brake to survey ${site.name}` : `Press E to survey ${site.name}`);
-    else if (state.coachStep === 1) hud.setPrompt('Step 1 — press Space to scan');
     else if (state.ship.fuel < 20) hud.setPrompt('Fuel low — find ice shards or return to Port Meridian');
     else hud.setPrompt('');
 
-    // A survey that just finished opened its discovery card; the win
-    // check waits until the card closes (it calls checkEnd itself).
     if (state.mode === 'play') checkEnd();
   }
 
   updateFx(state.fx, dt);
-  drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, state.time, state.fx, state.mode === 'start' ? null : objective());
+  drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, state.time, state.fx, state.mode === 'start' ? null : objective(), state.mode === 'start' ? null : verdictNow());
   if (state.mode === 'play' || state.mode === 'discovery' || state.mode === 'paused') refreshHud();
 }
 requestAnimationFrame(frame);
 
-// Deterministic screenshot scenes (?shot=cover|chart|discovery|end).
 if (shot) {
   startGame();
-  applyShot(shot, { state, log, surveySiteInstant, endGame, drawChartNow: () => drawChart(chartCtx, state.world, state.ship, objective()), hud, fx: state.fx });
+  applyShot(shot, { state, log, surveySiteInstant, endGame, drawChartNow: () => drawChart(chartCtx, state.world, state.ship, objective()), hud, fx: state.fx, pickContract });
   refreshHud();
-  drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, 12, state.fx, objective());
+  drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, 12, state.fx, objective(), verdictNow());
 }
 
-// Debug handle for automated smoke tests.
-window.__cartographer = { state, startGame, surveyedCount, objective };
+window.__cartographer = { state, startGame, surveyedCount, objective, pickContract };

@@ -1,6 +1,6 @@
-// hud.js — DOM interface: resource readouts, objective tracker, coach
-// steps, discovery log, prompts, cards and end screens.
-// One job: tell the pilot what's true.
+// hud.js — DOM interface: resource readouts, objective tracker with fuel
+// forecast, sector progress, coach steps, discovery log and end screens.
+// One job: tell the pilot what's true, and what the next leg costs.
 
 const el = (id) => document.getElementById(id);
 
@@ -18,7 +18,7 @@ function buildPips(total) {
   el('chart-pips').innerHTML = Array.from({ length: total }, () => '<i></i>').join('');
 }
 
-export function updateHud(ship, surveyed, total, elapsed, score) {
+export function updateHud(ship, surveyed, total, elapsed, score, contract) {
   const fuel = el('fuel-fill'), hull = el('hull-fill');
   fuel.style.width = `${Math.max(0, ship.fuel)}%`;
   fuel.classList.toggle('low', ship.fuel < 25);
@@ -34,19 +34,20 @@ export function updateHud(ship, surveyed, total, elapsed, score) {
   for (let i = 0; i < pips.length; i++) pips[i].classList.toggle('on', i < surveyed);
   el('time-value').textContent = formatTime(elapsed);
   el('score-value').textContent = String(score);
+  el('contract-value').textContent = contract.name;
   const ready = ship.scanCooldown <= 0;
   el('scan-fill').style.width = `${ready ? 100 : (1 - ship.scanCooldown / 4) * 100}%`;
   el('scan-label').textContent = ready ? (ship.deepScan > 0 ? 'DEEP SCAN READY' : 'SCANNER READY') : 'SCANNER CHARGING';
   el('scan-label').style.color = ready ? '#4fe3c1' : '#9fb0d8';
-  updateStreak(ship);
+  updateStreak(ship, contract);
   updateBuffs(ship);
 }
 
-function updateStreak(ship) {
+function updateStreak(ship, contract) {
   const box = el('streak');
   if (ship.streak >= 2) {
     box.classList.remove('hidden');
-    const mult = 1 + 0.25 * Math.min(4, ship.streak - 1);
+    const mult = 1 + contract.streakBonus * Math.min(4, ship.streak - 1);
     el('streak-value').textContent = `×${ship.streak} · data +${Math.round((mult - 1) * 100)}%`;
   } else box.classList.add('hidden');
 }
@@ -56,42 +57,54 @@ function updateBuffs(ship) {
   const chips = [];
   if (ship.deepScan > 0) chips.push(`DEEP SCAN ${Math.ceil(ship.deepScan)}s`);
   if (ship.starlight) chips.push('STARLIGHT DRIVE');
+  if (ship.sails) chips.push('AURORA SAILS');
   if (ship.maxHull > 100) chips.push(`ARK PLATING ${ship.maxHull}`);
+  if (ship.inLane) chips.push('IN SOLAR WIND');
   const key = chips.join('|');
   if (key === lastBuffKey) return;
   lastBuffKey = key;
   el('buffs').innerHTML = chips.map((c) => `<span class="buff-chip">${c}</span>`).join('');
 }
 
-// The objective tracker: always one clear next move.
-export function updateObjective(objective, ship, surveyed, total, hiddenLeft) {
-  const main = el('objective-main'), sub = el('objective-sub');
+export function updateSectors(sectors) {
+  el('sector-strip').innerHTML = sectors.map((s) =>
+    `<span class="sector-chip ${s.done >= s.total ? 'complete' : ''}">${s.label} ${s.done}/${s.total}${s.done >= s.total ? ' ✓' : ''}</span>`).join('');
+}
+
+// The objective tracker: next move, its price in fuel, and the reserve.
+export function updateObjective(objective, ship, surveyed, total, hiddenLeft, verdict) {
+  const main = el('objective-main'), sub = el('objective-sub'), reserve = el('objective-reserve');
   if (surveyed >= total) {
     main.textContent = 'Chart complete — well flown';
     sub.textContent = 'Every site of the Meridian Reach is named.';
+    reserve.textContent = '';
     return;
   }
   if (ship.surveying) {
     main.textContent = `Surveying ${ship.surveying.name}… ${Math.floor(ship.surveyProgress * 100)}%`;
     sub.textContent = 'Hold position inside the orbit ring until the ring fills.';
+    reserve.textContent = `FUEL ${Math.ceil(ship.fuel)} · HULL ${Math.ceil(ship.hull)}`;
+    reserve.className = 'reserve safe';
     return;
   }
-  if (objective) {
-    const d = Math.round(Math.hypot(ship.x - objective.x, ship.y - objective.y));
-    main.textContent = `Survey ${objective.name} · ${d} away`;
+  if (objective && verdict) {
+    main.textContent = `Survey ${objective.name} · ${verdict.out.dist} away`;
     sub.textContent = `${objective.kind} — brake inside its orbit ring and press E. Chart ${surveyed}/${total}.`;
+    reserve.textContent = `LEG ≈${verdict.out.fuel} FUEL · HOME ≈${verdict.back.fuel} · ${verdict.label}${verdict.out.laneHelps ? ' · WIND WITH YOU' : ''}`;
+    reserve.className = `reserve ${verdict.level}`;
     return;
   }
   if (hiddenLeft > 0) {
     main.textContent = 'Press Space to scan for contacts';
     sub.textContent = `${hiddenLeft} site${hiddenLeft > 1 ? 's' : ''} still hidden. Fly further out and sweep — chart ${surveyed}/${total}.`;
+    reserve.textContent = '';
     return;
   }
   main.textContent = 'All contacts revealed';
   sub.textContent = `Chart ${surveyed}/${total} — pick a site and fly.`;
+  reserve.textContent = '';
 }
 
-// First-survey coach: three steps that check themselves off.
 export function updateCoach(step) {
   for (let i = 1; i <= 3; i++) {
     const node = el(`coach-${i}`);
@@ -115,7 +128,7 @@ export function addLog(html, kind = '', elapsed = 0) {
 
 export function clearLog() { el('log-entries').innerHTML = ''; }
 
-export function showDiscovery(site, { surveyed, total, dataGain, boon, nextSite }) {
+export function showDiscovery(site, { surveyed, total, dataGain, boon, nextSite, sectorDone }) {
   el('discovery-name').textContent = site.name;
   el('discovery-kind').textContent = site.kind.toUpperCase();
   el('discovery-progress').textContent = `CHART ${surveyed}/${total} · SITE ${site.surveyOrder} OF ${total}`;
@@ -127,7 +140,12 @@ export function showDiscovery(site, { surveyed, total, dataGain, boon, nextSite 
   const boonEl = el('discovery-boon');
   if (boon) { boonEl.textContent = `BOON — ${boon.label}`; boonEl.classList.remove('hidden'); }
   else boonEl.classList.add('hidden');
-  el('discovery-next').textContent = nextSite
+  const sectorEl = el('discovery-sector');
+  if (sectorDone) { sectorEl.textContent = sectorDone; sectorEl.classList.remove('hidden'); }
+  else sectorEl.classList.add('hidden');
+  el('discovery-next').textContent = boon && boon.id === 'chartkey'
+    ? 'The Chart Key turns: every remaining contact now shows on your chart.'
+    : nextSite
     ? `Triangulated: ${nextSite.name} (${nextSite.kind}) now shows on your chart.`
     : surveyed >= total ? 'That was the last site. The Reach is charted.' : 'No new contact triangulated — scan to find the rest.';
   el('discovery').classList.remove('hidden');
@@ -147,8 +165,8 @@ export function chartOpen() { return !el('chart').classList.contains('hidden'); 
 
 export function showPaused(on) { el('paused').classList.toggle('hidden', !on); }
 
-export function showEnd({ win, title, text, stats, logHtml, grade, rank, route }) {
-  el('end-kicker').textContent = win ? 'SURVEY COMPLETE' : 'SURVEY ENDED';
+export function showEnd({ win, title, text, stats, logHtml, grade, rank, route, contractName }) {
+  el('end-kicker').textContent = win ? `SURVEY COMPLETE · ${contractName}` : `SURVEY ENDED · ${contractName}`;
   el('end-grade').textContent = grade;
   el('end-rank').textContent = rank.toUpperCase();
   el('end-title').textContent = title;
@@ -164,3 +182,9 @@ export function showEnd({ win, title, text, stats, logHtml, grade, rank, route }
 export function hideEnd() { el('end').classList.add('hidden'); }
 export function hideStart() { el('start').classList.add('hidden'); }
 export function showStart() { el('start').classList.remove('hidden'); }
+
+export function markContract(id) {
+  for (const card of document.querySelectorAll('.contract-card')) {
+    card.classList.toggle('selected', card.dataset.contract === id);
+  }
+}

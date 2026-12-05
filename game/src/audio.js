@@ -1,60 +1,64 @@
-// audio.js — synthesized ship sounds (no audio files). One job: sound.
+// audio.js — tiny WebAudio synth: scan sweeps, discovery chimes, thrust.
+// One job: give the survey a voice. Everything is generated, no files.
 
 let ctx = null;
+let master = null;
 let muted = false;
 let thrustGain = null;
 
 export function initAudio() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return; }
-  try {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    // A soft looped thrust hum whose gain follows the throttle.
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.value = 55;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 240;
-    thrustGain = ctx.createGain();
-    thrustGain.gain.value = 0;
-    osc.connect(filter).connect(thrustGain).connect(ctx.destination);
-    osc.start();
-  } catch { ctx = null; }
+  if (ctx) { ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  ctx = new AC();
+  master = ctx.createGain();
+  master.gain.value = 0.5;
+  master.connect(ctx.destination);
+  // Looping filtered noise for the engine, gain follows thrust level.
+  const len = ctx.sampleRate * 1.2;
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  const src = ctx.createBufferSource();
+  src.buffer = buffer; src.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass'; filter.frequency.value = 320;
+  thrustGain = ctx.createGain(); thrustGain.gain.value = 0;
+  src.connect(filter); filter.connect(thrustGain); thrustGain.connect(master);
+  src.start();
 }
 
-export function setMuted(value) { muted = value; if (thrustGain) thrustGain.gain.value = 0; }
-export function isMuted() { return muted; }
-
-export function setThrustLevel(level) {
-  if (!ctx || !thrustGain || muted) return;
-  thrustGain.gain.setTargetAtTime(Math.min(0.05, level * 0.05), ctx.currentTime, 0.08);
-}
-
-function tone(freq, dur, type = 'sine', gain = 0.12, when = 0, slideTo = null) {
+function tone(freq, dur, type = 'sine', gain = 0.18, slideTo = null, delay = 0) {
   if (!ctx || muted) return;
-  const t0 = ctx.currentTime + when;
+  const t = ctx.currentTime + delay;
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, t0);
-  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
-  g.gain.setValueAtTime(gain, t0);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(g).connect(ctx.destination);
-  osc.start(t0);
-  osc.stop(t0 + dur + 0.02);
+  osc.type = type; osc.frequency.setValueAtTime(freq, t);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.connect(g); g.connect(master);
+  osc.start(t); osc.stop(t + dur + 0.05);
 }
 
-export function playScan() { tone(880, 0.5, 'sine', 0.1, 0, 1760); tone(440, 0.35, 'triangle', 0.06, 0.05); }
-export function playContact() { tone(1320, 0.18, 'sine', 0.09); tone(1760, 0.22, 'sine', 0.07, 0.09); }
-// Survey ticks climb a pentatonic ladder as the ring fills.
-export function playSurveyTick(step) { tone([523, 587, 659, 784, 880][Math.min(4, step)], 0.14, 'triangle', 0.09); }
-export function playDiscovery() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.32, 'triangle', 0.11, i * 0.09)); }
-export function playBoon() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.3, 'sine', 0.1, i * 0.07)); }
-export function playPickup() { tone(660, 0.14, 'sine', 0.1, 0, 990); }
-export function playHit() { tone(120, 0.22, 'square', 0.1, 0, 60); }
-export function playDock() { tone(392, 0.2, 'triangle', 0.1); tone(587, 0.28, 'triangle', 0.1, 0.12); }
+export function setThrustLevel(level) {
+  if (thrustGain) thrustGain.gain.value = muted ? 0 : level * 0.12;
+}
+export function setMuted(on) { muted = on; if (master) master.gain.value = on ? 0 : 0.5; }
+export function isMuted() { return muted; }
+
+export function playScan() { tone(420, 0.5, 'sine', 0.14, 1250); }
+export function playContact() { tone(880, 0.12, 'triangle', 0.16); tone(1320, 0.16, 'triangle', 0.12, null, 0.09); }
+export function playSurveyTick(step) { tone(520 + step * 90, 0.09, 'triangle', 0.1); }
+export function playDiscovery() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.34, 'triangle', 0.15, null, i * 0.09)); }
+export function playBoon() { tone(392, 0.4, 'sawtooth', 0.05, 784); tone(784, 0.5, 'triangle', 0.12, null, 0.12); }
+export function playPickup() { tone(740, 0.14, 'sine', 0.14, 1180); }
+export function playHit() { tone(140, 0.22, 'sawtooth', 0.2, 60); }
+export function playDock() { tone(330, 0.3, 'triangle', 0.14, 495); }
+export function playSling() { tone(300, 0.45, 'sine', 0.12, 900); }
+export function playSector() { [440, 554, 659].forEach((f, i) => tone(f, 0.3, 'triangle', 0.13, null, i * 0.08)); }
 export function playEnd(win) {
-  if (win) [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.45, 'triangle', 0.11, i * 0.13));
-  else [330, 262, 196].forEach((f, i) => tone(f, 0.5, 'sine', 0.1, i * 0.18));
+  if (win) [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.5, 'triangle', 0.15, null, i * 0.12));
+  else [330, 262, 196].forEach((f, i) => tone(f, 0.5, 'triangle', 0.14, null, i * 0.16));
 }

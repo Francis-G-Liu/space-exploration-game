@@ -1,10 +1,16 @@
-// world.js — the Meridian Reach: seeded generation of survey sites,
-// hazards, ice shards and the starfield. One job: build the map.
+// world.js — the Meridian Reach, third survey edition.
+// One job: build the map — 13 survey sites in three sectors, solar-wind
+// lanes, gravity wells, hazards, salvage beacons and the starfield.
 
-export const WORLD_W = 6400;
-export const WORLD_H = 4800;
+export const WORLD_W = 7200;
+export const WORLD_H = 5400;
 
-// Small deterministic PRNG so a seed always builds the same Reach.
+export const SECTORS = [
+  { id: 'inner', label: 'INNER SHOALS', ring: [620, 1500], bonus: 60 },
+  { id: 'mid', label: 'MIDDLE VERGE', ring: [1500, 2450], bonus: 120 },
+  { id: 'outer', label: 'OUTER DARK', ring: [2450, 3600], bonus: 220 },
+];
+
 export function makeRng(seed) {
   let s = (seed >>> 0) || 1;
   return function next() {
@@ -13,89 +19,110 @@ export function makeRng(seed) {
   };
 }
 
-const NAME_A = ['Vesper', 'Tallow', 'Cinder', 'Marrow', 'Quill', 'Sable', 'Ondine', 'Harlow', 'Fenwick', 'Aurelia', 'Brine', 'Callow'];
-const NAME_B = ['Reach', 'Shoal', 'Crown', 'Deep', 'Verge', 'Hollow', 'Spire', 'Drift', 'Gate', 'Field', 'Rest', 'Tide'];
+const NAME_A = ['Vesper', 'Tallow', 'Cinder', 'Marrow', 'Quill', 'Sable', 'Ondine', 'Harlow', 'Fenwick', 'Aurelia', 'Brine', 'Callow', 'Pellucid', 'Gannet', 'Sorrel'];
+const NAME_B = ['Reach', 'Shoal', 'Crown', 'Deep', 'Verge', 'Hollow', 'Spire', 'Drift', 'Gate', 'Field', 'Rest', 'Tide', 'Loom', 'Anvil', 'Psalm'];
 
-// Each survey site: a place worth reaching, with a kind, a yield, a story,
-// and — for three of them — a boon that changes how the rest of the run flies.
+// Thirteen places worth reaching. Each carries a kind, a yield, a short
+// story, and a sector; four carry boons that reshape the rest of the run.
 const SITE_PLANS = [
-  { kind: 'Verdant World', hue: 145, radius: 64, data: 14, alloys: 6, fuel: 0,
+  { kind: 'Verdant World', sector: 'inner', hue: 145, radius: 66, data: 14, alloys: 6, fuel: 0, trait: 'bands',
     text: 'Warm rain falls on fern seas. The canopy breathes out oxygen in slow green waves, and something below sings back at the ship.' },
-  { kind: 'Ice Giant', hue: 205, radius: 88, data: 16, alloys: 2, fuel: 26, ringed: true,
-    text: 'A banded giant turning in silence. Its upper clouds are rich in frozen volatiles — the tanks drink deep here.' },
-  { kind: 'Ancient Ruins', hue: 38, radius: 52, data: 30, alloys: 10, fuel: 0,
+  { kind: 'Garden Moon', sector: 'inner', hue: 95, radius: 48, data: 13, alloys: 8, fuel: 10, moon: true,
+    text: 'A small moon terraced with gardens no gardener tends. Irrigation channels still run, clear and cold.' },
+  { kind: 'Ice Giant', sector: 'inner', hue: 205, radius: 90, data: 16, alloys: 2, fuel: 26, ringed: true, trait: 'bands', gravity: true,
+    text: 'A banded giant turning in silence. Its upper clouds are rich in frozen volatiles — the tanks drink deep here, and its gravity can sling a careful pilot onward.' },
+  { kind: 'Crystal Field', sector: 'inner', hue: 315, radius: 58, data: 12, alloys: 28, fuel: 0, trait: 'crystal',
+    text: 'A reef of singing crystal. Each shard hums a different note; together they chord in a key no instrument taught them.' },
+  { kind: 'Ocean World', sector: 'mid', hue: 192, radius: 74, data: 18, alloys: 4, fuel: 12, moon: true, trait: 'bands',
+    text: 'One endless ocean under twin moons. Tides a kilometre tall sweep the shallows, stirring up salts and strange shells.' },
+  { kind: 'Ember World', sector: 'mid', hue: 14, radius: 62, data: 15, alloys: 14, fuel: 0, trait: 'lava',
+    text: 'Lava rivers braid a black crust. Heat shimmers bend the horizon, and the crust is veined with workable metal.' },
+  { kind: 'Ancient Ruins', sector: 'mid', hue: 38, radius: 52, data: 30, alloys: 10, fuel: 0, trait: 'ruins',
     text: 'Ring-stones older than any chart. Their alignments match no known star, yet the carvings describe this exact survey.' },
-  { kind: 'Derelict Ark', hue: 262, radius: 46, data: 22, alloys: 24, fuel: 0,
+  { kind: 'Derelict Ark', sector: 'mid', hue: 262, radius: 46, data: 22, alloys: 24, fuel: 0, trait: 'ark',
     boon: { id: 'plating', label: 'ARK PLATING — max hull +20, repaired 20' },
     text: 'A generation ark, dark for centuries. Her cargo holds are intact — alloy plate and a library of unfiled star-charts. Your engineers bolt her spare plating over the Cartographer\'s ribs.' },
-  { kind: 'Crystal Field', hue: 315, radius: 58, data: 12, alloys: 28, fuel: 0,
-    text: 'A reef of singing crystal. Each shard hums a different note; together they chord in a key no instrument taught them.' },
-  { kind: 'Ember World', hue: 14, radius: 60, data: 15, alloys: 14, fuel: 0,
-    text: 'Lava rivers braid a black crust. Heat shimmers bend the horizon, and the crust is veined with workable metal.' },
-  { kind: 'Ocean World', hue: 192, radius: 72, data: 18, alloys: 4, fuel: 12, moon: true,
-    text: 'One endless ocean under twin moons. Tides a kilometre tall sweep the shallows, stirring up salts and strange shells.' },
-  { kind: 'Silent Beacon', hue: 52, radius: 40, data: 26, alloys: 6, fuel: 0,
+  { kind: 'Silent Beacon', sector: 'mid', hue: 52, radius: 40, data: 26, alloys: 6, fuel: 0, trait: 'beacon',
     boon: { id: 'deepscan', label: 'DEEP SCAN — scanner range +50% for 90s' },
     text: 'A beacon still transmitting in a dead language. The signal repeats every 41 seconds — a warning, or a welcome. Tuned to its carrier, your scanner suddenly hears much further.' },
-  { kind: 'Garden Moon', hue: 95, radius: 48, data: 13, alloys: 8, fuel: 10, moon: true,
-    text: 'A small moon terraced with gardens no gardener tends. Irrigation channels still run, clear and cold.' },
-  { kind: 'Shard Planet', hue: 228, radius: 66, data: 20, alloys: 16, fuel: 0, ringed: true,
+  { kind: 'Shard Planet', sector: 'outer', hue: 228, radius: 68, data: 20, alloys: 16, fuel: 0, ringed: true, trait: 'shard', gravity: true,
     text: 'A world cracked like dropped porcelain, its pieces held in a slow dance by gravity. The seams glow faintly blue.' },
-  { kind: 'Far Lantern', hue: 46, radius: 44, data: 34, alloys: 12, fuel: 18,
+  { kind: 'Aurora World', sector: 'outer', hue: 168, radius: 64, data: 24, alloys: 10, fuel: 8, trait: 'aurora',
+    boon: { id: 'sails', label: 'AURORA SAILS — solar-wind lanes push twice as hard' },
+    text: 'Curtains of green fire ripple over polar seas. The magnetosphere hums at exactly the frequency of your sail rigging — and the rigging drinks it in.' },
+  { kind: 'Hollow Star', sector: 'outer', hue: 280, radius: 56, data: 32, alloys: 18, fuel: 0, trait: 'hollow', gravity: true,
+    boon: { id: 'chartkey', label: 'CHART KEY — every remaining contact triangulated' },
+    text: 'A star that is not a star: a shell of black glass around a quiet core, older than the Reach itself. Inside the shell, someone left a key cut for every lock in the dark.' },
+  { kind: 'Far Lantern', sector: 'outer', hue: 46, radius: 44, data: 34, alloys: 12, fuel: 18, trait: 'lantern',
     boon: { id: 'starlight', label: 'STARLIGHT DRIVE — boost burns half fuel' },
     text: 'The farthest light in the Reach: a station-keeper\'s lantern, still lit. The last log entry reads: "Charted. Come and see." Its keeper\'s drive schematics come with the light.' },
 ];
 
 function dist2(ax, ay, bx, by) { const dx = ax - bx; const dy = ay - by; return dx * dx + dy * dy; }
 
+export function sectorOf(site) { return SECTORS.find((s) => s.id === site.sector) || SECTORS[0]; }
+
 export function buildWorld(seed) {
   const rng = makeRng(seed);
+  const cx = WORLD_W * 0.5, cy = WORLD_H * 0.52;
   const sites = [];
 
-  // Port Meridian: home dock, start point, refuel + repair.
   sites.push({
-    id: 0, name: 'Port Meridian', kind: 'Survey Port', hue: 44, radius: 54,
-    x: WORLD_W * 0.5, y: WORLD_H * 0.52, data: 0, alloys: 0, fuel: 0,
+    id: 0, name: 'Port Meridian', kind: 'Survey Port', sector: 'inner', hue: 44, radius: 56,
+    x: cx, y: cy, data: 0, alloys: 0, fuel: 0,
     home: true, revealed: true, surveyed: true, surveyOrder: 0,
     text: 'Home dock of the Meridian Survey Service. Fuel, repairs and hot tea for returning cartographers.',
-    craters: [], ringed: false, moon: false, spin: 0,
+    craters: [], speckle: [], ringed: false, moon: null, spin: 0, trait: 'port', gravity: false,
   });
 
-  // Scatter the 11 survey sites on widening rings so going further pays
-  // more, with rejection sampling so no two sites crowd each other.
   const usedNames = new Set(['Port Meridian']);
   SITE_PLANS.forEach((plan, i) => {
-    let x = 0, y = 0, placed = false;
-    for (let attempt = 0; attempt < 60 && !placed; attempt++) {
-      const ring = 680 + i * 270 + rng() * 320;
-      const angle = (i / SITE_PLANS.length) * Math.PI * 2 + rng() * 0.9 + attempt * 0.37;
-      x = Math.max(340, Math.min(WORLD_W - 340, WORLD_W * 0.5 + Math.cos(angle) * ring * 1.22));
-      y = Math.max(320, Math.min(WORLD_H - 320, WORLD_H * 0.52 + Math.sin(angle) * ring * 0.95));
-      placed = sites.every((s) => dist2(x, y, s.x, s.y) > 560 * 560);
+    const sector = SECTORS.find((s) => s.id === plan.sector);
+    let x = cx, y = cy, placed = false;
+    for (let attempt = 0; attempt < 80 && !placed; attempt++) {
+      const ring = sector.ring[0] + rng() * (sector.ring[1] - sector.ring[0]);
+      const angle = (i / SITE_PLANS.length) * Math.PI * 2 + rng() * 0.8 + attempt * 0.31;
+      x = Math.max(360, Math.min(WORLD_W - 360, cx + Math.cos(angle) * ring * 1.18));
+      y = Math.max(340, Math.min(WORLD_H - 340, cy + Math.sin(angle) * ring * 0.92));
+      placed = sites.every((s) => dist2(x, y, s.x, s.y) > 580 * 580);
     }
     let name = '';
     do { name = `${NAME_A[Math.floor(rng() * NAME_A.length)]} ${NAME_B[Math.floor(rng() * NAME_B.length)]}`; } while (usedNames.has(name));
     usedNames.add(name);
     sites.push({
-      id: i + 1, name, kind: plan.kind, hue: plan.hue, radius: plan.radius,
+      id: i + 1, name, kind: plan.kind, sector: plan.sector, hue: plan.hue, radius: plan.radius,
       x, y, data: plan.data, alloys: plan.alloys, fuel: plan.fuel,
       home: false, revealed: i < 2, surveyed: false, surveyOrder: 0,
-      text: plan.text, boon: plan.boon || null,
+      text: plan.text, boon: plan.boon || null, trait: plan.trait || 'plain', gravity: !!plan.gravity,
       craters: Array.from({ length: 6 }, () => ({ dx: (rng() - 0.5) * 1.1, dy: (rng() - 0.5) * 1.1, r: 0.07 + rng() * 0.15 })),
-      speckle: Array.from({ length: 14 }, () => ({ dx: (rng() - 0.5) * 1.5, dy: (rng() - 0.5) * 1.5, r: 0.02 + rng() * 0.05 })),
+      speckle: Array.from({ length: 16 }, () => ({ dx: (rng() - 0.5) * 1.5, dy: (rng() - 0.5) * 1.5, r: 0.02 + rng() * 0.05 })),
       ringed: !!plan.ringed,
       moon: plan.moon ? { dist: plan.radius * 1.9, r: 10 + rng() * 6, speed: 0.25 + rng() * 0.2, phase: rng() * Math.PI * 2 } : null,
       spin: rng() * Math.PI * 2,
     });
   });
 
-  // Nebula hazards: layered wisps of pretty, hull-chewing radiation.
-  const nebulae = Array.from({ length: 3 }, (_, i) => {
-    const cx = WORLD_W * (0.22 + 0.28 * i) + (rng() - 0.5) * 500;
-    const cy = WORLD_H * (0.3 + 0.2 * ((i * 7) % 3)) + (rng() - 0.5) * 400;
-    const r = 330 + rng() * 190;
+  // Solar-wind lanes: visible currents that push the ship for free.
+  const lanes = Array.from({ length: 5 }, (_, i) => {
+    const y0 = 500 + i * (WORLD_H - 1000) / 4 + (rng() - 0.5) * 220;
     return {
-      x: cx, y: cy, r, hue: [275, 190, 330][i],
+      x1: 200, y1: y0, x2: WORLD_W - 200, y2: y0 + (rng() - 0.5) * 700,
+      width: 150 + rng() * 90, strength: 55 + rng() * 40, phase: rng() * Math.PI * 2,
+    };
+  });
+
+  // Salvage beacons: timed bonus caches that drift in the dark.
+  const beacons = Array.from({ length: 6 }, (_, i) => ({
+    id: i, x: 500 + rng() * (WORLD_W - 1000), y: 500 + rng() * (WORLD_H - 1000),
+    r: 13, taken: false, spin: rng() * Math.PI * 2, alloys: 8 + Math.floor(rng() * 10),
+  }));
+
+  const nebulae = Array.from({ length: 4 }, (_, i) => {
+    const nx = WORLD_W * (0.16 + 0.22 * i) + (rng() - 0.5) * 420;
+    const ny = WORLD_H * (0.26 + 0.18 * ((i * 7) % 4)) + (rng() - 0.5) * 380;
+    const r = 320 + rng() * 200;
+    return {
+      x: nx, y: ny, r, hue: [275, 190, 330, 150][i],
       wisps: Array.from({ length: 7 }, () => ({
         dx: (rng() - 0.5) * r * 1.1, dy: (rng() - 0.5) * r * 1.1,
         r: r * (0.3 + rng() * 0.35), drift: rng() * Math.PI * 2,
@@ -103,37 +130,43 @@ export function buildWorld(seed) {
     };
   });
 
-  // Asteroid clusters: solid trouble.
   const asteroids = [];
-  for (let c = 0; c < 7; c++) {
-    const cx = 400 + rng() * (WORLD_W - 800), cy = 400 + rng() * (WORLD_H - 800);
+  for (let c = 0; c < 8; c++) {
+    const ax = 420 + rng() * (WORLD_W - 840), ay = 420 + rng() * (WORLD_H - 840);
     const n = 5 + Math.floor(rng() * 5);
     for (let k = 0; k < n; k++) {
-      asteroids.push({ x: cx + (rng() - 0.5) * 260, y: cy + (rng() - 0.5) * 260, r: 14 + rng() * 26, spin: rng() * Math.PI * 2, seed: rng() * 10 });
+      asteroids.push({ x: ax + (rng() - 0.5) * 260, y: ay + (rng() - 0.5) * 260, r: 14 + rng() * 26, spin: rng() * Math.PI * 2, seed: rng() * 10 });
     }
   }
 
-  // Ice shards: floating fuel.
-  const shards = Array.from({ length: 26 }, () => ({
+  const shards = Array.from({ length: 30 }, () => ({
     x: 240 + rng() * (WORLD_W - 480), y: 240 + rng() * (WORLD_H - 480),
     r: 11 + rng() * 7, taken: false, spin: rng() * Math.PI * 2,
   })).filter((s) => sites.every((site) => dist2(s.x, s.y, site.x, site.y) > 200 * 200));
 
-  // Parallax star layers.
-  const stars = [0.22, 0.45, 0.75].map((depth) => ({
+  const stars = [0.2, 0.42, 0.72].map((depth) => ({
     depth,
-    points: Array.from({ length: 170 }, () => ({ x: rng() * 4000, y: rng() * 3000, r: 0.7 + rng() * 1.8, tw: rng() * Math.PI * 2, warm: rng() < 0.22 })),
+    points: Array.from({ length: 180 }, () => ({ x: rng() * 4200, y: rng() * 3200, r: 0.7 + rng() * 1.8, tw: rng() * Math.PI * 2, warm: rng() < 0.22 })),
   }));
 
-  return { sites, nebulae, asteroids, shards, stars };
+  // A comet crosses the Reach on a slow diagonal: catch it for fuel.
+  const comet = {
+    x: 300, y: 600 + rng() * 800, vx: 62 + rng() * 20, vy: 26 + rng() * 14,
+    r: 16, caught: false, respawn: 0,
+  };
+
+  return { sites, lanes, beacons, nebulae, asteroids, shards, stars, comet };
 }
 
 export function surveyableCount(world) {
   return world.sites.filter((s) => !s.home).length;
 }
 
-// The nearest still-hidden contact to a point — a finished survey
-// triangulates it, so charting one site lights the way to the next.
+export function sectorProgress(world, sectorId) {
+  const list = world.sites.filter((s) => !s.home && s.sector === sectorId);
+  return { done: list.filter((s) => s.surveyed).length, total: list.length };
+}
+
 export function nearestHiddenSite(world, x, y) {
   let best = null, bestD = Infinity;
   for (const site of world.sites) {
@@ -144,13 +177,30 @@ export function nearestHiddenSite(world, x, y) {
   return best;
 }
 
-// The nearest revealed site still waiting for its survey (the objective).
 export function nearestObjective(world, ship) {
   let best = null, bestD = Infinity;
   for (const site of world.sites) {
     if (site.home || !site.revealed || site.surveyed) continue;
     const d = dist2(ship.x, ship.y, site.x, site.y);
     if (d < bestD) { bestD = d; best = site; }
+  }
+  return best;
+}
+
+// Distance from a point to a solar-wind lane segment, plus the lane's
+// flow direction — used by the ship physics and the route forecaster.
+export function laneInfluence(world, x, y) {
+  let best = null;
+  for (const lane of world.lanes) {
+    const dx = lane.x2 - lane.x1, dy = lane.y2 - lane.y1;
+    const len2 = dx * dx + dy * dy;
+    const t = Math.max(0, Math.min(1, ((x - lane.x1) * dx + (y - lane.y1) * dy) / len2));
+    const px = lane.x1 + dx * t, py = lane.y1 + dy * t;
+    const d = Math.hypot(x - px, y - py);
+    if (d < lane.width && (!best || d < best.d)) {
+      const len = Math.sqrt(len2);
+      best = { d, lane, fx: dx / len, fy: dy / len, falloff: 1 - d / lane.width };
+    }
   }
   return best;
 }
