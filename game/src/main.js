@@ -1,9 +1,10 @@
 // main.js — Starlight Cartographer: game state, loop, rules of play.
 // One job: run the survey.
 
-import { buildWorld, surveyableCount, WORLD_W, WORLD_H } from './world.js';
-import { makeShip, updateShip, runScan, dockAtPort, orbitSite, scoreOf, speedOf } from './ship.js';
+import { buildWorld, surveyableCount, nearestHiddenSite, nearestObjective, WORLD_W, WORLD_H } from './world.js';
+import { makeShip, updateShip, runScan, dockAtPort, orbitSite, scoreOf, speedOf, applyBoon, gradeOf, SHARD_FUEL } from './ship.js';
 import { makeCamera, followCamera, drawScene, drawChart } from './render.js';
+import { makeFx, burst, surveyMote, thrustSpark, floater, ping, addShake, updateFx } from './fx.js';
 import * as hud from './hud.js';
 import { initInput, thrustVector, boosting, takeClick, takeWheel } from './input.js';
 import * as audio from './audio.js';
@@ -19,10 +20,11 @@ const seed = Number(params.get('seed') || 7);
 const shot = params.get('shot');
 
 const state = {
-  mode: 'start', // start | play | paused | end
-  world: null, ship: null, cam: makeCamera(),
-  elapsed: 0, time: 0, logEntries: [], nebulaWarned: 0, strandedTimer: 0,
-  viewW: 1280, viewH: 720,
+  mode: 'start', // start | play | paused | discovery | end
+  world: null, ship: null, cam: makeCamera(), fx: makeFx(),
+  elapsed: 0, time: 0, logEntries: [], route: [],
+  nebulaWarned: 0, strandedTimer: 0, coachStep: 1, hasFlown: false,
+  viewW: 1280, viewH: 720, shotHold: null,
 };
 
 function resize() {
@@ -36,6 +38,8 @@ window.addEventListener('resize', resize);
 resize();
 
 function surveyedCount() { return state.world.sites.filter((s) => !s.home && s.surveyed).length; }
+function hiddenLeft() { return state.world.sites.filter((s) => !s.home && !s.revealed).length; }
+function objective() { return nearestObjective(state.world, state.ship); }
 
 function log(html, kind = '') {
   state.logEntries.push(html);
@@ -48,41 +52,71 @@ function newSurvey() {
   state.ship = makeShip(home);
   state.cam = makeCamera();
   state.cam.x = state.ship.x; state.cam.y = state.ship.y;
-  state.elapsed = 0; state.logEntries = []; state.nebulaWarned = 0; state.strandedTimer = 0;
+  state.fx = makeFx();
+  state.elapsed = 0; state.logEntries = []; state.route = [];
+  state.nebulaWarned = 0; state.strandedTimer = 0;
+  state.coachStep = 1; state.hasFlown = false;
   hud.clearLog();
   hud.hideEnd(); hud.hideDiscovery(); hud.hideChart(); hud.showPaused(false);
+  hud.updateCoach(1);
 }
 
 function startGame() {
-  audio.initAudio();
+  if (!shot) audio.initAudio(); // screenshot scenes run without a user gesture
   newSurvey();
   state.mode = 'play';
   hud.hideStart(); hud.showHud();
   log('<b>Survey launched.</b> Chart all 11 sites of the Meridian Reach.', 'gold');
   log('Two contacts already on the chart. Press <b>Space</b> to scan for more.');
-  hud.setPrompt('Thrust with WASD — or click to set a course');
+  hud.setPrompt('Step 1 — press Space to scan');
 }
 
+// Instant survey used by the screenshot scenes: same bookkeeping as a
+// flown survey (streak, boon, chain reveal), minus the flight.
 function surveySiteInstant(site) {
+  const ship = state.ship;
   site.revealed = true; site.surveyed = true;
-  state.ship.data += site.data;
-  state.ship.alloys += site.alloys;
-  state.ship.fuel = Math.min(100, state.ship.fuel + site.fuel);
-  log(`<b>${site.name}</b> surveyed — ${site.kind}. +${site.data} data${site.alloys ? `, +${site.alloys} alloys` : ''}${site.fuel ? `, +${site.fuel} fuel` : ''}.`, 'gold');
+  site.surveyOrder = surveyedCount();
+  ship.streak += 1; ship.bestStreak = Math.max(ship.bestStreak, ship.streak);
+  const dataGain = Math.round(site.data * (1 + 0.25 * Math.min(4, ship.streak - 1)));
+  ship.data += dataGain;
+  ship.alloys += site.alloys;
+  ship.fuel = Math.min(100, ship.fuel + site.fuel);
+  applyBoon(ship, site);
+  state.route.push({ order: site.surveyOrder, name: site.name, when: hud.formatTime(state.elapsed) });
+  log(`<b>${site.name}</b> surveyed — ${site.kind}. +${dataGain} data${site.alloys ? `, +${site.alloys} alloys` : ''}${site.fuel ? `, +${site.fuel} fuel` : ''}.`, 'gold');
+  return triangulate(site);
+}
+
+// A finished survey triangulates the nearest hidden contact.
+function triangulate(fromSite) {
+  const next = nearestHiddenSite(state.world, fromSite.x, fromSite.y);
+  if (next) {
+    next.revealed = true;
+    ping(state.fx, next.x, next.y, '242,193,78');
+    log(`Triangulation: <b>${next.name}</b> (${next.kind}) pinned on the chart.`);
+  }
+  return next;
 }
 
 function endGame(win, title, text) {
   state.mode = 'end';
   audio.playEnd(win);
   audio.setThrustLevel(0);
+  hud.updateCoach(4); // the coach has nothing left to teach
   const surveyed = surveyedCount();
+  const total = surveyableCount(state.world);
   const score = scoreOf(state.ship, surveyed, state.elapsed) + (win ? 500 : 0);
+  const { grade, rank } = gradeOf(state.ship, surveyed, total, state.elapsed, win);
+  if (win) burst(state.fx, state.ship.x, state.ship.y, 60, '242,193,78', 240, 1.2, 3.4);
   hud.showEnd({
-    win, title, text,
+    win, title, text, grade, rank,
+    route: state.route,
     stats: [
-      ['SITES SURVEYED', `${surveyed}/11`],
+      ['SITES SURVEYED', `${surveyed}/${total}`],
       ['DATA', state.ship.data],
       ['ALLOYS', state.ship.alloys],
+      ['BEST STREAK', `×${Math.max(1, state.ship.bestStreak)}`],
       ['FUEL LEFT', Math.ceil(state.ship.fuel)],
       ['HULL', Math.ceil(state.ship.hull)],
       ['TIME', hud.formatTime(state.elapsed)],
@@ -113,17 +147,43 @@ function checkEnd() {
 }
 
 function handleEvents(events) {
+  const ship = state.ship;
   for (const ev of events) {
-    if (ev.type === 'shard') { audio.playPickup(); log('Ice shard harvested: <b>+18 fuel</b>.'); }
-    else if (ev.type === 'hit') { audio.playHit(); log('<b>Asteroid impact!</b> Hull damaged.', 'warn'); }
-    else if (ev.type === 'nebula') {
-      if (state.time - state.nebulaWarned > 5) { state.nebulaWarned = state.time; log('<b>Radiation nebula:</b> hull is degrading. Leave the glow.', 'warn'); }
+    if (ev.type === 'shard') {
+      audio.playPickup();
+      burst(state.fx, ev.x, ev.y, 16, '140,230,255', 150, 0.6, 2.6);
+      floater(state.fx, ship.x, ship.y - 34, `+${SHARD_FUEL} FUEL`, '#8fe9ff');
+      log(`Ice shard harvested: <b>+${SHARD_FUEL} fuel</b>.`);
+    } else if (ev.type === 'hit') {
+      audio.playHit();
+      addShake(state.fx, 7);
+      burst(state.fx, ev.x, ev.y, 22, '255,150,90', 200, 0.7, 3);
+      floater(state.fx, ship.x, ship.y - 34, `HULL −${ev.dmg}`, '#ff7a6b');
+      log('<b>Asteroid impact!</b> Hull damaged.', 'warn');
+    } else if (ev.type === 'nebula') {
+      if (state.time - state.nebulaWarned > 5) {
+        state.nebulaWarned = state.time;
+        addShake(state.fx, 2);
+        log('<b>Radiation nebula:</b> hull is degrading. Leave the glow.', 'warn');
+      }
+    } else if (ev.type === 'survey-tick') {
+      audio.playSurveyTick(ev.step);
     } else if (ev.type === 'survey-abort') {
       log(`Survey of <b>${ev.site.name}</b> aborted — hold position in the orbit ring.`, 'warn');
     } else if (ev.type === 'surveyed') {
       audio.playDiscovery();
-      log(`<b>${ev.site.name}</b> surveyed — ${ev.site.kind}. +${ev.site.data} data${ev.site.alloys ? `, +${ev.site.alloys} alloys` : ''}${ev.site.fuel ? `, +${ev.site.fuel} fuel` : ''}.`, 'gold');
-      hud.showDiscovery(ev.site);
+      const site = ev.site;
+      site.surveyOrder = surveyedCount();
+      state.route.push({ order: site.surveyOrder, name: site.name, when: hud.formatTime(state.elapsed) });
+      burst(state.fx, site.x, site.y, 46, '242,193,78', 230, 1.1, 3.2);
+      burst(state.fx, ship.x, ship.y, 24, '79,227,193', 170, 0.9, 2.8);
+      floater(state.fx, site.x, site.y - site.radius - 30, `+${ev.dataGain} DATA`, '#4fe3c1');
+      const boon = applyBoon(ship, site);
+      if (boon) { audio.playBoon(); log(`<b>Boon:</b> ${boon.label}.`, 'gold'); }
+      log(`<b>${site.name}</b> surveyed — ${site.kind}. +${ev.dataGain} data${site.alloys ? `, +${site.alloys} alloys` : ''}${site.fuel ? `, +${site.fuel} fuel` : ''}${ship.streak > 1 ? ` · streak ×${ship.streak}` : ''}.`, 'gold');
+      const nextSite = triangulate(site);
+      state.coachStep = 4; hud.updateCoach(4);
+      hud.showDiscovery(site, { surveyed: surveyedCount(), total: surveyableCount(state.world), dataGain: ev.dataGain, boon, nextSite });
       state.mode = 'discovery';
     }
   }
@@ -133,8 +193,12 @@ function doScan() {
   const found = runScan(state.ship, state.world);
   if (!found) return;
   audio.playScan();
-  if (found.length) log(`Long-range scan: <b>${found.length} new contact${found.length > 1 ? 's' : ''}</b> — ${found.map((s) => s.name).join(', ')}.`);
-  else log('Long-range scan: no new contacts in range. Fly further out.');
+  if (state.coachStep === 1) { state.coachStep = 2; hud.updateCoach(2); }
+  if (found.length) {
+    audio.playContact();
+    for (const s of found) ping(state.fx, s.x, s.y);
+    log(`Long-range scan: <b>${found.length} new contact${found.length > 1 ? 's' : ''}</b> — ${found.map((s) => s.name).join(', ')}.`);
+  } else log('Long-range scan: no new contacts in range. Fly further out.');
 }
 
 function doInteract() {
@@ -142,14 +206,17 @@ function doInteract() {
   const site = orbitSite(ship, state.world);
   if (!site) return;
   if (site.home) {
-    dockAtPort(ship);
+    const lost = dockAtPort(ship);
     audio.playDock();
-    log('<b>Docked at Port Meridian.</b> Fuel and hull restored.', 'gold');
+    burst(state.fx, ship.x, ship.y, 20, '242,193,78', 140, 0.7, 2.6);
+    floater(state.fx, ship.x, ship.y - 34, 'REFUELLED · REPAIRED', '#f2c14e');
+    log(`<b>Docked at Port Meridian.</b> Fuel and hull restored.${lost > 1 ? ` Streak ×${lost} banked and reset.` : ''}`, 'gold');
     return;
   }
   if (!site.surveyed && !ship.surveying) {
     if (speedOf(ship) > 150) { hud.setPrompt('Too fast to survey — brake inside the orbit ring'); return; }
-    ship.surveying = site; ship.surveyProgress = 0;
+    ship.surveying = site; ship.surveyProgress = 0; ship.surveyTick = 0;
+    if (state.coachStep < 3) { state.coachStep = 3; hud.updateCoach(3); }
     log(`Surveying <b>${site.name}</b>… hold position in the ring.`);
   }
 }
@@ -179,7 +246,7 @@ function onAction(code) {
   if (state.mode === 'paused') return;
   if (code === 'KeyM' || code === 'Tab') {
     if (hud.chartOpen()) hud.hideChart();
-    else { drawChart(chartCtx, state.world, state.ship); hud.showChart(); }
+    else { drawChart(chartCtx, state.world, state.ship, objective()); hud.showChart(surveyedCount(), surveyableCount(state.world), objective()); }
     return;
   }
   if (code === 'Escape') { hud.hideChart(); return; }
@@ -202,6 +269,12 @@ function screenToWorld(sx, sy) {
   };
 }
 
+function refreshHud() {
+  const surveyed = surveyedCount();
+  hud.updateHud(state.ship, surveyed, surveyableCount(state.world), state.elapsed, scoreOf(state.ship, surveyed, state.elapsed));
+  hud.updateObjective(objective(), state.ship, surveyed, surveyableCount(state.world), hiddenLeft());
+}
+
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
@@ -209,6 +282,13 @@ function frame(now) {
   last = now;
   state.time += dt;
   if (!state.world) { newSurvey(); state.cam.x = state.ship.x; state.cam.y = state.ship.y; }
+
+  if (state.mode === 'start') {
+    // Attract mode: the Reach drifts slowly behind the briefing panel.
+    state.cam.x = WORLD_W * 0.5 + Math.cos(state.time * 0.05) * 700;
+    state.cam.y = WORLD_H * 0.5 + Math.sin(state.time * 0.037) * 480;
+    state.cam.zoom = 0.62;
+  }
 
   if (state.mode === 'play') {
     state.elapsed += dt;
@@ -218,12 +298,20 @@ function frame(now) {
     if (click && !hud.chartOpen()) {
       const w = screenToWorld(click.x, click.y);
       state.ship.course = { x: Math.max(30, Math.min(WORLD_W - 30, w.x)), y: Math.max(30, Math.min(WORLD_H - 30, w.y)) };
+      if (!state.hasFlown) { state.hasFlown = true; if (state.coachStep === 2) { state.coachStep = 3; hud.updateCoach(3); } }
       log('Course set. Autopilot engaged — thrust keys take the helm back.');
     }
+    const thrust = thrustVector();
+    if ((thrust.x !== 0 || thrust.y !== 0) && !state.hasFlown) {
+      state.hasFlown = true;
+      if (state.coachStep === 2) { state.coachStep = 3; hud.updateCoach(3); }
+    }
     const events = [];
-    updateShip(state.ship, state.world, thrustVector(), boosting(), dt, events);
+    updateShip(state.ship, state.world, thrust, boosting(), dt, events);
     if (state.shotHold) state.shotHold();
     handleEvents(events);
+    if (state.ship.thrustLevel > 0) thrustSpark(state.fx, state.ship);
+    if (state.ship.surveying) surveyMote(state.fx, state.ship.surveying, state.ship);
     audio.setThrustLevel(state.ship.thrustLevel);
     followCamera(state.cam, state.ship, state.viewW, state.viewH, dt);
 
@@ -232,26 +320,28 @@ function frame(now) {
     if (state.ship.surveying) hud.setPrompt(`Surveying ${state.ship.surveying.name}… ${Math.floor(state.ship.surveyProgress * 100)}%`);
     else if (site && site.home) hud.setPrompt('Press E to dock — refuel & repair');
     else if (site && !site.surveyed) hud.setPrompt(speedOf(state.ship) > 150 ? `Brake to survey ${site.name}` : `Press E to survey ${site.name}`);
+    else if (state.coachStep === 1) hud.setPrompt('Step 1 — press Space to scan');
     else if (state.ship.fuel < 20) hud.setPrompt('Fuel low — find ice shards or return to Port Meridian');
     else hud.setPrompt('');
 
-    checkEnd();
+    // A survey that just finished opened its discovery card; the win
+    // check waits until the card closes (it calls checkEnd itself).
+    if (state.mode === 'play') checkEnd();
   }
 
-  drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, state.time);
-  if (state.mode === 'play' || state.mode === 'discovery' || state.mode === 'paused') {
-    hud.updateHud(state.ship, surveyedCount(), surveyableCount(state.world), state.elapsed, scoreOf(state.ship, surveyedCount(), state.elapsed));
-  }
+  updateFx(state.fx, dt);
+  drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, state.time, state.fx, state.mode === 'start' ? null : objective());
+  if (state.mode === 'play' || state.mode === 'discovery' || state.mode === 'paused') refreshHud();
 }
 requestAnimationFrame(frame);
 
 // Deterministic screenshot scenes (?shot=cover|chart|discovery|end).
 if (shot) {
   startGame();
-  applyShot(shot, { state, log, surveySiteInstant, endGame, drawChartNow: () => drawChart(chartCtx, state.world, state.ship), hud });
-  hud.updateHud(state.ship, surveyedCount(), surveyableCount(state.world), state.elapsed, scoreOf(state.ship, surveyedCount(), state.elapsed));
-  drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, 12);
+  applyShot(shot, { state, log, surveySiteInstant, endGame, drawChartNow: () => drawChart(chartCtx, state.world, state.ship, objective()), hud, fx: state.fx });
+  refreshHud();
+  drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, 12, state.fx, objective());
 }
 
 // Debug handle for automated smoke tests.
-window.__cartographer = { state, startGame, surveyedCount };
+window.__cartographer = { state, startGame, surveyedCount, objective };

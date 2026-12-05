@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Starlight Cartographer — a space exploration game</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23f2c14e'/%3E%3C/svg%3E">
+<title>Starlight Cartographer — chart the Meridian Reach</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<canvas id="game" aria-label="Starlight Cartographer: pilot a survey ship across a star system, scan for planets and sites, survey them, and complete the chart before your fuel runs out"></canvas>
+<canvas id="game" aria-label="Starlight Cartographer: pilot a survey ship across an uncharted star system, scan for planets and sites, survey all 11 of them, and complete the chart before your fuel runs out"></canvas>
 
 <div id="hud" class="hidden">
   <div id="topbar">
@@ -23,9 +24,33 @@
     </div>
     <div class="stat"><span class="stat-label">ALLOYS</span><span class="stat-value" id="alloys-value">0</span></div>
     <div class="stat"><span class="stat-label">DATA</span><span class="stat-value" id="data-value">0</span></div>
-    <div class="stat"><span class="stat-label">SITES</span><span class="stat-value" id="sites-value">0/11</span></div>
+    <div class="stat chart-stat">
+      <span class="stat-label">CHART</span>
+      <span class="chart-pips" id="chart-pips"></span>
+      <span class="stat-value" id="sites-value">0/11</span>
+    </div>
     <div class="stat"><span class="stat-label">TIME</span><span class="stat-value" id="time-value">0:00</span></div>
     <div class="stat"><span class="stat-label">SCORE</span><span class="stat-value" id="score-value">0</span></div>
+  </div>
+
+  <div id="objective">
+    <div id="objective-kicker">NEXT OBJECTIVE</div>
+    <div id="objective-main">Press Space to scan for contacts</div>
+    <div id="objective-sub">Uncharted sites hide beyond scanner range — fly out and sweep.</div>
+    <div id="buffs"></div>
+  </div>
+
+  <div id="streak" class="hidden">
+    <span id="streak-label">SURVEY STREAK</span>
+    <span id="streak-value">×1</span>
+    <span id="streak-note">dock to reset</span>
+  </div>
+
+  <div id="coach">
+    <div id="coach-title">FIRST SURVEY — THREE STEPS</div>
+    <div class="coach-step" id="coach-1"><span class="coach-box"></span><span><b>1 · Scan</b> — press <span class="key">Space</span> to reveal nearby sites</span></div>
+    <div class="coach-step" id="coach-2"><span class="coach-box"></span><span><b>2 · Fly</b> — <span class="key">WASD</span> thrust or <span class="key">Click</span> to set a course</span></div>
+    <div class="coach-step" id="coach-3"><span class="coach-box"></span><span><b>3 · Survey</b> — brake inside a site's orbit ring, press <span class="key">E</span></span></div>
   </div>
 
   <div id="log-panel">
@@ -40,31 +65,51 @@
 
 <div id="chart" class="overlay hidden">
   <div class="panel chart-panel">
-    <h2>STAR CHART — MERIDIAN REACH</h2>
-    <canvas id="chart-canvas" width="760" height="520"></canvas>
-    <p class="chart-note">Gold rings are surveyed sites. Pale blips are unscanned contacts. Press M or Esc to return to the helm.</p>
+    <div class="chart-head">
+      <h2>STAR CHART — MERIDIAN REACH</h2>
+      <div id="chart-progress"><span id="chart-progress-fill"></span><span id="chart-progress-label">CHART 0/11</span></div>
+    </div>
+    <canvas id="chart-canvas" width="780" height="520"></canvas>
+    <div class="chart-legend">
+      <span><i class="dot gold"></i> surveyed (numbered in order)</span>
+      <span><i class="dot pale"></i> revealed, unsurveyed</span>
+      <span><i class="dot faint"></i> unscanned contact</span>
+      <span><i class="dot neb"></i> radiation nebula</span>
+      <span id="chart-next"></span>
+    </div>
+    <p class="chart-note">Every survey triangulates the nearest hidden contact — charting one site lights the way to the next. Press M or Esc to return to the helm.</p>
   </div>
 </div>
 
 <div id="discovery" class="overlay hidden">
   <div class="panel discovery-panel">
     <div id="discovery-kicker">DISCOVERY LOGGED</div>
+    <div id="discovery-progress"></div>
     <h2 id="discovery-name">—</h2>
     <div id="discovery-kind">—</div>
     <p id="discovery-text">—</p>
     <div id="discovery-yield">—</div>
+    <div id="discovery-boon" class="hidden"></div>
+    <div id="discovery-next"></div>
     <button id="discovery-close" type="button">Continue survey (E)</button>
   </div>
 </div>
 
-<div id="start" class="overlay">
+<div id="start" class="overlay start-overlay">
   <div class="panel start-panel">
     <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7</div>
     <h1>STARLIGHT CARTOGRAPHER</h1>
-    <p class="story">You are the lone survey pilot of the <em>Cartographer</em>. The Meridian Reach has never been charted. Burn wisely, scan deep, and survey all <strong>11 sites</strong> — then bring the chart home before your tanks run dry.</p>
+    <p class="mission-line">Survey all <strong>11 sites</strong> of the uncharted Meridian Reach — and bring the chart home before your tanks run dry.</p>
+    <div class="steps-strip">
+      <div class="step-card"><span class="step-num">1</span><b>SCAN</b><span>Space sweeps for hidden planets &amp; sites</span></div>
+      <div class="step-arrow">→</div>
+      <div class="step-card"><span class="step-num">2</span><b>FLY</b><span>WASD thrust &amp; drift, or click to set a course</span></div>
+      <div class="step-arrow">→</div>
+      <div class="step-card"><span class="step-num">3</span><b>SURVEY</b><span>Hold the orbit ring, press E — each site reveals the next</span></div>
+    </div>
     <div class="goal-box">
-      <div><strong>GOAL</strong> Survey all 11 sites to complete the chart.</div>
-      <div><strong>WATCH</strong> Fuel burns with every thrust. Ice shards refuel you; Port Meridian refills and repairs. Nebulae and asteroids hurt.</div>
+      <div><strong>ROUTE IS THE GAME</strong> Fuel burns with every thrust. Ice shards refuel you; Port Meridian refills and repairs — but docking resets your survey streak, and streaks multiply data.</div>
+      <div><strong>DANGER</strong> Radiation nebulae chew the hull; asteroids hit hard. The far sites pay the most — if you can reach them.</div>
     </div>
     <div class="controls-grid">
       <div><span class="key">W A S D</span> thrust (ship drifts)</div>
@@ -74,19 +119,27 @@
       <div><span class="key">Click</span> set course (autopilot)</div>
       <div><span class="key">Wheel</span> zoom · <span class="key">M</span> star chart</div>
       <div><span class="key">P</span> pause · <span class="key">R</span> restart</div>
-      <div><span class="key">Esc</span> close panels</div>
+      <div><span class="key">0</span> mute · <span class="key">Esc</span> close panels</div>
     </div>
     <button id="launch" type="button">Launch survey</button>
-    <p class="tiny">Keyboard + mouse · works fully offline · sound on for scan pings (M in flight is chart; mute with 0)</p>
+    <p class="tiny">Keyboard + mouse · works fully offline · every discovery is logged on your chart</p>
   </div>
 </div>
 
 <div id="end" class="overlay hidden">
   <div class="panel end-panel">
     <div class="kicker" id="end-kicker">SURVEY COMPLETE</div>
-    <h1 id="end-title">The Reach is charted</h1>
+    <div id="end-grade-row">
+      <div id="end-grade">S</div>
+      <div id="end-grade-side">
+        <h1 id="end-title">The Reach is charted</h1>
+        <div id="end-rank">Master Cartographer</div>
+      </div>
+    </div>
     <p id="end-text">—</p>
     <div id="end-stats"></div>
+    <div id="end-route-title">YOUR ROUTE — IN SURVEY ORDER</div>
+    <div id="end-route"></div>
     <div id="end-log-title">FINAL DISCOVERY LOG</div>
     <div id="end-log"></div>
     <button id="again" type="button">Fly a new survey (R)</button>

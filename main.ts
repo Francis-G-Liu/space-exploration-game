@@ -1,8 +1,9 @@
-// Starlight Cartographer — hand-in program (Node 22, standard library only).
-// Copies this repository's game/ and screenshots/ into the output directory
-// (/output in the grader; MAKEFUN_OUTPUT_DIR stands in for it locally) and
-// writes dossier.json there with the vendored make.fun library, so the judge
-// reads exactly the game and screenshots in this repository.
+// Starlight Cartographer — the hand-in program (Node 22, stdlib only).
+//
+// It copies this repository's game/ and screenshots/ into the output
+// directory (/output under the grader, MAKEFUN_OUTPUT_DIR locally) and
+// writes dossier.json there with the vendored make.fun library, so the
+// judge reads exactly the game and screenshots committed here.
 //
 // Local check:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
@@ -14,14 +15,14 @@ import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-g
 const repoDir = fileURLToPath(new URL('.', import.meta.url));
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-function copyTree(from: string, to: string): void {
+function stageTree(from: string, to: string): void {
   mkdirSync(to, { recursive: true });
   if (existsSync(from)) cpSync(from, to, { recursive: true });
 }
 
 mkdirSync(outDir, { recursive: true });
-copyTree(join(repoDir, 'game'), join(outDir, 'game'));
-copyTree(join(repoDir, 'screenshots'), join(outDir, 'screenshots'));
+stageTree(join(repoDir, 'game'), join(outDir, 'game'));
+stageTree(join(repoDir, 'screenshots'), join(outDir, 'screenshots'));
 
 // The gate's caps: dossier text budget, screenshot count/size, and the
 // game tree's file-count, total-size and path-length limits.
