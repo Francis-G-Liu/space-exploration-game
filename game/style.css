@@ -1,0 +1,107 @@
+/* Starlight Cartographer — interface styling.
+   Deep-space navy, brass instruments, parchment log ink. */
+:root {
+  --ink: #eef2ff;
+  --dim: #9fb0d8;
+  --brass: #f2c14e;
+  --teal: #4fe3c1;
+  --danger: #ff7a6b;
+  --panel: rgba(8, 13, 32, 0.88);
+  --panel-edge: rgba(140, 170, 255, 0.35);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #04060f;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: var(--ink);
+}
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.hidden { display: none !important; }
+#status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- HUD ---------- */
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#topbar {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 18px; align-items: center;
+  background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 12px;
+  padding: 9px 18px; box-shadow: 0 6px 24px rgba(0,0,0,0.5);
+}
+.stat { display: flex; align-items: center; gap: 7px; font-size: 15px; }
+.stat-label { color: var(--dim); font-size: 11px; letter-spacing: 1.6px; font-weight: 700; }
+.stat-value { font-weight: 800; font-size: 17px; min-width: 30px; }
+.bar { width: 92px; height: 12px; border: 1px solid var(--panel-edge); border-radius: 6px; overflow: hidden; background: rgba(255,255,255,0.07); }
+.fill { display: block; height: 100%; width: 100%; transition: width 0.15s linear; }
+.fill.fuel { background: linear-gradient(90deg, #ff9d3c, var(--brass)); }
+.fill.hull { background: linear-gradient(90deg, #2bb673, var(--teal)); }
+.fill.low { background: linear-gradient(90deg, #e04a3a, var(--danger)); }
+
+#log-panel {
+  position: absolute; top: 74px; right: 12px; width: 308px; max-height: 46vh;
+  background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 12px;
+  padding: 10px 12px; display: flex; flex-direction: column;
+}
+#log-title { font-size: 12px; letter-spacing: 2px; color: var(--brass); font-weight: 800; margin-bottom: 7px; }
+#log-entries { overflow-y: auto; font-size: 13.5px; line-height: 1.45; }
+.log-entry { padding: 6px 8px; border-left: 3px solid var(--teal); background: rgba(255,255,255,0.04); border-radius: 0 6px 6px 0; margin-bottom: 6px; }
+.log-entry.warn { border-left-color: var(--danger); }
+.log-entry.gold { border-left-color: var(--brass); }
+.log-entry b { color: #fff; }
+.log-entry .when { color: var(--dim); font-size: 11px; }
+
+#prompt {
+  position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%);
+  font-size: 19px; font-weight: 800; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,0.85);
+  background: rgba(8,13,32,0.72); border: 1px solid var(--brass); border-radius: 999px; padding: 8px 20px;
+}
+#prompt:empty { display: none; }
+#hint {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+  font-size: 13px; color: var(--dim); background: rgba(4,6,15,0.6); padding: 5px 14px; border-radius: 999px; white-space: nowrap;
+}
+#scan-meter {
+  position: absolute; bottom: 44px; left: 14px; width: 190px; height: 22px;
+  border: 1px solid var(--panel-edge); border-radius: 8px; background: var(--panel); overflow: hidden;
+}
+#scan-fill { position: absolute; inset: 0; width: 100%; background: rgba(79,227,193,0.35); }
+#scan-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; letter-spacing: 1.6px; font-weight: 800; color: var(--teal); }
+
+/* ---------- Overlays ---------- */
+.overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(2,4,12,0.74); z-index: 5; }
+.panel {
+  background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 16px;
+  padding: 26px 32px; max-width: 720px; width: min(92vw, 720px); max-height: 92vh; overflow-y: auto;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.65); text-align: center;
+}
+.small-panel { max-width: 360px; }
+.kicker { color: var(--brass); letter-spacing: 3px; font-size: 12px; font-weight: 800; }
+h1 { margin: 8px 0 10px; font-size: 40px; letter-spacing: 2px; }
+h2 { margin: 4px 0 10px; font-size: 26px; letter-spacing: 1px; }
+.story { font-size: 16.5px; line-height: 1.55; color: #d7e1ff; }
+.goal-box { text-align: left; background: rgba(242,193,78,0.09); border: 1px solid rgba(242,193,78,0.4); border-radius: 10px; padding: 12px 16px; margin: 14px 0; font-size: 15px; line-height: 1.6; }
+.controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; text-align: left; font-size: 14.5px; margin: 14px 0 18px; }
+.key { display: inline-block; background: #1b2748; border: 1px solid var(--panel-edge); border-bottom-width: 3px; border-radius: 6px; padding: 1px 8px; font-weight: 800; color: #fff; margin-right: 4px; }
+button {
+  pointer-events: auto; cursor: pointer; font-size: 18px; font-weight: 800; letter-spacing: 0.5px;
+  color: #131a30; background: linear-gradient(180deg, #ffd873, var(--brass)); border: none; border-radius: 10px; padding: 12px 30px;
+  box-shadow: 0 6px 18px rgba(242,193,78,0.35);
+}
+button:hover { filter: brightness(1.07); }
+.tiny { color: var(--dim); font-size: 12.5px; margin-top: 12px; }
+
+.chart-panel { max-width: 840px; width: min(94vw, 840px); }
+#chart-canvas { width: 100%; height: auto; border: 1px solid var(--panel-edge); border-radius: 10px; background: #060a1c; }
+.chart-note { color: var(--dim); font-size: 13.5px; }
+
+.discovery-panel { max-width: 540px; border-color: rgba(242,193,78,0.55); }
+#discovery-kicker { color: var(--teal); letter-spacing: 3px; font-size: 12px; font-weight: 800; }
+#discovery-kind { color: var(--brass); font-size: 15px; font-weight: 700; letter-spacing: 1px; }
+#discovery-text { font-size: 16.5px; line-height: 1.6; color: #e6ecff; }
+#discovery-yield { font-size: 17px; font-weight: 800; color: var(--teal); margin: 12px 0 18px; }
+
+.end-panel { max-width: 640px; }
+#end-text { font-size: 16.5px; line-height: 1.55; color: #d7e1ff; }
+#end-stats { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 16px 0; }
+.end-stat { background: rgba(255,255,255,0.05); border: 1px solid var(--panel-edge); border-radius: 10px; padding: 8px 16px; font-size: 14px; }
+.end-stat b { font-size: 20px; display: block; color: #fff; }
+#end-log-title { color: var(--brass); letter-spacing: 2px; font-size: 12px; font-weight: 800; margin: 8px 0 6px; }
+#end-log { text-align: left; font-size: 13.5px; max-height: 180px; overflow-y: auto; margin-bottom: 18px; }

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starlight Cartographer — a space exploration game</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="game" aria-label="Starlight Cartographer: pilot a survey ship across a star system, scan for planets and sites, survey them, and complete the chart before your fuel runs out"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div class="stat" id="stat-fuel">
+      <span class="stat-label">FUEL</span>
+      <span class="bar"><span id="fuel-fill" class="fill fuel"></span></span>
+      <span class="stat-value" id="fuel-value">100</span>
+    </div>
+    <div class="stat" id="stat-hull">
+      <span class="stat-label">HULL</span>
+      <span class="bar"><span id="hull-fill" class="fill hull"></span></span>
+      <span class="stat-value" id="hull-value">100</span>
+    </div>
+    <div class="stat"><span class="stat-label">ALLOYS</span><span class="stat-value" id="alloys-value">0</span></div>
+    <div class="stat"><span class="stat-label">DATA</span><span class="stat-value" id="data-value">0</span></div>
+    <div class="stat"><span class="stat-label">SITES</span><span class="stat-value" id="sites-value">0/11</span></div>
+    <div class="stat"><span class="stat-label">TIME</span><span class="stat-value" id="time-value">0:00</span></div>
+    <div class="stat"><span class="stat-label">SCORE</span><span class="stat-value" id="score-value">0</span></div>
+  </div>
+
+  <div id="log-panel">
+    <div id="log-title">DISCOVERY LOG</div>
+    <div id="log-entries"></div>
+  </div>
+
+  <div id="prompt"></div>
+  <div id="hint">WASD thrust · Shift boost · Space scan · E survey · Click set course · M star chart · P pause</div>
+  <div id="scan-meter"><span id="scan-fill"></span><span id="scan-label">SCANNER READY</span></div>
+</div>
+
+<div id="chart" class="overlay hidden">
+  <div class="panel chart-panel">
+    <h2>STAR CHART — MERIDIAN REACH</h2>
+    <canvas id="chart-canvas" width="760" height="520"></canvas>
+    <p class="chart-note">Gold rings are surveyed sites. Pale blips are unscanned contacts. Press M or Esc to return to the helm.</p>
+  </div>
+</div>
+
+<div id="discovery" class="overlay hidden">
+  <div class="panel discovery-panel">
+    <div id="discovery-kicker">DISCOVERY LOGGED</div>
+    <h2 id="discovery-name">—</h2>
+    <div id="discovery-kind">—</div>
+    <p id="discovery-text">—</p>
+    <div id="discovery-yield">—</div>
+    <button id="discovery-close" type="button">Continue survey (E)</button>
+  </div>
+</div>
+
+<div id="start" class="overlay">
+  <div class="panel start-panel">
+    <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7</div>
+    <h1>STARLIGHT CARTOGRAPHER</h1>
+    <p class="story">You are the lone survey pilot of the <em>Cartographer</em>. The Meridian Reach has never been charted. Burn wisely, scan deep, and survey all <strong>11 sites</strong> — then bring the chart home before your tanks run dry.</p>
+    <div class="goal-box">
+      <div><strong>GOAL</strong> Survey all 11 sites to complete the chart.</div>
+      <div><strong>WATCH</strong> Fuel burns with every thrust. Ice shards refuel you; Port Meridian refills and repairs. Nebulae and asteroids hurt.</div>
+    </div>
+    <div class="controls-grid">
+      <div><span class="key">W A S D</span> thrust (ship drifts)</div>
+      <div><span class="key">Shift</span> boost</div>
+      <div><span class="key">Space</span> long-range scan</div>
+      <div><span class="key">E</span> survey / dock</div>
+      <div><span class="key">Click</span> set course (autopilot)</div>
+      <div><span class="key">Wheel</span> zoom · <span class="key">M</span> star chart</div>
+      <div><span class="key">P</span> pause · <span class="key">R</span> restart</div>
+      <div><span class="key">Esc</span> close panels</div>
+    </div>
+    <button id="launch" type="button">Launch survey</button>
+    <p class="tiny">Keyboard + mouse · works fully offline · sound on for scan pings (M in flight is chart; mute with 0)</p>
+  </div>
+</div>
+
+<div id="end" class="overlay hidden">
+  <div class="panel end-panel">
+    <div class="kicker" id="end-kicker">SURVEY COMPLETE</div>
+    <h1 id="end-title">The Reach is charted</h1>
+    <p id="end-text">—</p>
+    <div id="end-stats"></div>
+    <div id="end-log-title">FINAL DISCOVERY LOG</div>
+    <div id="end-log"></div>
+    <button id="again" type="button">Fly a new survey (R)</button>
+  </div>
+</div>
+
+<div id="paused" class="overlay hidden">
+  <div class="panel small-panel">
+    <h2>PAUSED</h2>
+    <p>Press P to resume · R to restart</p>
+  </div>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
