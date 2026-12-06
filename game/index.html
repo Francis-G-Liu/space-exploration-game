@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23f2c14e'/%3E%3C/svg%3E">
-<title>Starlight Cartographer — chart the Meridian Reach</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23f0bd4a'/%3E%3C/svg%3E">
+<title>Starlight Cartographer — chart the Aurelian Drift</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -49,15 +49,16 @@
   <div id="coach-title">SURVEY QUESTS · <span id="quest-progress">QUEST 1/6</span></div>
   <div id="quest-bar"><span id="quest-bar-fill"></span></div>
   <div class="coach-step" id="coach-1"><span class="coach-box"></span><span><b>Q1 · Scan</b> — launch sweep pins your first contacts (<span class="key">Space</span> rescans) <em class="quest-reward">reward: targets on chart</em></span></div>
-  <div class="coach-step" id="coach-2"><span class="coach-box"></span><span><b>Q2 · Fly</b> — follow the gold compass into the first orbit ring (<span class="key">WASD</span> / drag, or <span class="key">Click</span> / tap for autopilot) <em class="quest-reward">reward: survey unlocks</em></span></div>
-  <div class="coach-step" id="coach-3"><span class="coach-box"></span><span><b>Q3 · Survey</b> — brake inside the ring, press <span class="key">E</span>, hold two seconds <em class="quest-reward">reward: +15 fuel, first chart</em></span></div>
+  <div class="coach-step" id="coach-2"><span class="coach-box"></span><span><b>Q2 · Fly</b> — autopilot is set; follow the gold compass into the first orbit ring (<span class="key">WASD</span> / drag, or <span class="key">Click</span> / tap to re-plot) <em class="quest-reward">reward: survey unlocks</em></span></div>
+  <div class="coach-step" id="coach-3"><span class="coach-box"></span><span><b>Q3 · Survey</b> — brake inside the ring, press <span class="key">E</span>, hold two seconds <em class="quest-reward">reward: +20 fuel, first chart</em></span></div>
   <div class="coach-step" id="coach-4"><span class="coach-box"></span><span><b>Q4 · Chain or dock</b> — survey a 2nd site without docking for a streak, or dock safe at Port Meridian <em class="quest-reward">reward: streak ×2 data</em></span></div>
   <div class="coach-step" id="coach-5"><span class="coach-box"></span><span><b>Q5 · Finish the Inner Shoals</b> — chart all 4 inner sites <em class="quest-reward">reward: +150 sector bonus</em></span></div>
-  <div class="coach-step" id="coach-6"><span class="coach-box"></span><span><b>Q6 · Ride the Reach</b> — 10s in a solar-wind lane or one gravity slingshot <em class="quest-reward">reward: free speed, mastered</em></span></div>
-  <div id="quest-done" class="hidden">QUESTS COMPLETE — the Reach is yours. Chart all 13 and bring it home.</div>
+  <div class="coach-step" id="coach-6"><span class="coach-box"></span><span><b>Q6 · Ride the Drift</b> — 10s in a solar-wind lane or one gravity slingshot <em class="quest-reward">reward: free speed, mastered</em></span></div>
+  <div id="quest-done" class="hidden">QUESTS COMPLETE — the Drift is yours. Chart all 13 and bring it home.</div>
  </div>
+ <div id="quest-toast" class="hidden" role="status"><div id="quest-toast-title">QUEST COMPLETE</div><div id="quest-toast-reward"></div></div>
  <div id="pilot-note" class="hidden" role="status"><span id="pilot-note-kicker">PILOT NOTE</span><span id="pilot-note-text"></span></div>
- <div id="launch-banner" class="hidden" role="status"><div id="launch-banner-kicker">OBJECTIVE LOCKED</div><div id="launch-banner-main"></div><div id="launch-banner-sub">Click / tap the marker for autopilot — or thrust with WASD / drag</div></div>
+ <div id="launch-banner" class="hidden" role="status"><div id="launch-banner-kicker">OBJECTIVE LOCKED — AUTOPILOT SET</div><div id="launch-banner-main"></div><div id="launch-banner-sub">Sit back or take the helm — WASD / drag thrusts, click re-plots the course</div></div>
  <div id="touch-controls" class="hidden" aria-label="Touch flight controls">
   <div id="stick"><span id="stick-knob"></span></div>
   <div id="touch-buttons">
@@ -79,7 +80,7 @@
 <div id="chart" class="overlay hidden">
  <div class="panel chart-panel">
   <div class="chart-head">
-   <h2>STAR CHART — MERIDIAN REACH</h2>
+   <h2>STAR CHART — AURELIAN DRIFT</h2>
    <div id="chart-progress"><span id="chart-progress-fill"></span><span id="chart-progress-label">CHART 0/13</span></div>
   </div>
   <canvas id="chart-canvas" width="800" height="540"></canvas>
@@ -112,28 +113,34 @@
  </div>
 </div>
 <div id="start" class="overlay start-overlay">
- <div class="panel start-panel">
-  <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7 · SIXTH EDITION</div>
-  <h1>STARLIGHT CARTOGRAPHER</h1>
-  <p class="mission-line">You are the only cartographer in an uncharted star system. Survey all <strong>13 sites</strong> across three sectors — and bring the finished chart home before your tanks run dry.</p>
-  <p class="one-sentence">THE WHOLE GAME IN ONE SENTENCE — fly to the <strong>gold marker</strong>, hold <span class="key">E</span> inside its ring for two seconds, repeat 13 times; dock whenever the <strong>white tick</strong> on your fuel gauge passes your fuel.</p>
+ <div class="hero">
+  <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7 · SEVENTH SURVEY</div>
+  <h1>STARLIGHT<br>CARTOGRAPHER</h1>
+  <p class="hero-goal">Survey all <strong>13 lost worlds</strong> of the Aurelian Drift — and bring the chart home before your fuel runs dry.</p>
+  <button id="launch" type="button">▶ LAUNCH SURVEY</button>
+  <div class="hero-controls" aria-label="How to play">
+   <div class="hero-ctl"><span class="ctl-icon">➤</span><b>FLY</b><span>Autopilot is pre-set to your first world. <span class="key">WASD</span> thrusts, <span class="key">Click</span> re-plots.</span></div>
+   <div class="hero-ctl"><span class="ctl-icon">◎</span><b>SURVEY</b><span>Stop inside the glowing ring, press <span class="key">E</span>, hold 2 seconds. First chart: <b>+20 fuel</b>.</span></div>
+   <div class="hero-ctl"><span class="ctl-icon">⛽</span><b>SURVIVE</b><span>The white tick on your fuel gauge is the trip home. Dock, skim ice, ride the wind.</span></div>
+  </div>
   <div class="winlose-strip">
    <span class="wl win">WIN — chart 13/13 and dock at Port Meridian</span>
-   <span class="wl lose">LOSE — fuel or hull hits zero out in the Reach</span>
-   <span class="wl time">ONE FLIGHT ≈ 8–12 MINUTES</span>
+   <span class="wl lose">LOSE — fuel or hull hits zero out in the Drift</span>
+   <span class="wl time">ONE FLIGHT ≈ 8–12 MINUTES · FIRST DISCOVERY &lt; 60s</span>
   </div>
-  <div class="sector-preview" aria-label="The three sectors of the Meridian Reach">
+ </div>
+ <div class="panel start-panel">
+  <div class="sector-preview" aria-label="The three sectors of the Aurelian Drift">
    <div class="sector-card inner"><b>INNER SHOALS</b><span>4 sites · gentle water</span><span class="sector-bonus">SECTOR BONUS +150</span></div>
    <div class="sector-arrow">→</div>
    <div class="sector-card middle"><b>MIDDLE VERGE</b><span>5 sites · wind &amp; giants</span><span class="sector-bonus">SECTOR BONUS +300</span></div>
    <div class="sector-arrow">→</div>
    <div class="sector-card outer"><b>OUTER DARK</b><span>4 sites · nebulae &amp; prizes</span><span class="sector-bonus">SECTOR BONUS +500</span></div>
   </div>
-  <div class="promise-strip">YOUR FIRST DISCOVERY LANDS INSIDE 60 SECONDS — LAUNCH SWEEP PINS IT, THE GOLD COMPASS FLIES YOU THERE</div>
   <div class="timeline-strip" aria-label="Your first sixty seconds">
    <span class="tl-step"><b>0s</b> LAUNCH SWEEP pins 3 contacts</span><span class="tl-arrow">→</span>
-   <span class="tl-step"><b>~20s</b> GOLD COMPASS + priced route</span><span class="tl-arrow">→</span>
-   <span class="tl-step"><b>~60s</b> FIRST CHART · +15 FUEL</span>
+   <span class="tl-step"><b>~15s</b> AUTOPILOT flies you to the ring</span><span class="tl-arrow">→</span>
+   <span class="tl-step"><b>~45s</b> FIRST CHART · +20 FUEL</span>
   </div>
   <div class="gauge-strip" aria-label="How to read your instruments">
    <div class="gauge-card">
@@ -149,13 +156,6 @@
     <b>SURVEY STREAK</b><span>Chain surveys without docking and data pays more. Docking resets it.</span>
    </div>
   </div>
-  <div class="steps-strip">
-   <div class="step-card"><span class="step-num">1</span><b>SCAN</b><span>Space sweeps for hidden planets &amp; sites</span></div>
-   <div class="step-arrow">→</div>
-   <div class="step-card"><span class="step-num">2</span><b>FLY</b><span>WASD thrust &amp; drift — ride solar wind, slingshot giants</span></div>
-   <div class="step-arrow">→</div>
-   <div class="step-card"><span class="step-num">3</span><b>SURVEY</b><span>Hold the orbit ring, press E — each site reveals the next</span></div>
-  </div>
   <div class="contract-strip">
    <button type="button" class="contract-card selected" data-contract="surveyor"><b>SURVEYOR</b><span>The full chart, flown clean. Balanced pay, standard tanks.</span><span class="contract-stats">FUEL 100 · STREAK +25% · STEADY</span></button>
    <button type="button" class="contract-card" data-contract="streak"><b>STREAK RUNNER</b><span>Never dock. Streaks pay +40% a link; a no-dock finish boosts your grade.</span><span class="contract-stats">FUEL 92 · STREAK +40% · NO-DOCK BONUS</span></button>
@@ -163,7 +163,7 @@
   </div>
   <div class="goal-box">
    <div><strong>ROUTE IS THE GAME</strong> The objective card prices every leg in fuel and time, and the white tick on your fuel gauge is what flying home costs. Ice shards refuel you; Port Meridian refills and repairs — but docking resets your survey streak, and streaks multiply data.</div>
-   <div><strong>THE REACH PAYS FOR DISTANCE</strong> Finish the Inner Shoals, Middle Verge and Outer Dark for sector bonuses and honours. Radiation nebulae chew the hull; asteroids hit hard; salvage beacons and the comet reward a detour.</div>
+   <div><strong>THE DRIFT PAYS FOR DISTANCE</strong> Finish the Inner Shoals, Middle Verge and Outer Dark for sector bonuses and honours. Radiation nebulae chew the hull; asteroids hit hard; salvage beacons and the comet reward a detour.</div>
   </div>
   <div class="controls-grid">
    <div><span class="key">W A S D</span> thrust (ship drifts)</div>
@@ -175,7 +175,6 @@
    <div><span class="key">P</span> pause · <span class="key">R</span> restart</div>
    <div><span class="key">1 2 3</span> pick contract · <span class="key">0</span> mute</div>
   </div>
-  <button id="launch" type="button">▶ LAUNCH SURVEY</button>
   <p class="tiny">Press <span class="key">Enter</span> to launch · keyboard + mouse, or touch (drag to thrust, tap for autopilot) · works fully offline · every discovery is logged on your chart · S-rank and 15 honours await a clean flight</p>
  </div>
 </div>
@@ -185,8 +184,9 @@
   <div id="end-grade-row">
    <div id="end-grade">S</div>
    <div id="end-grade-side">
-    <h1 id="end-title">The Reach is charted</h1>
+    <h1 id="end-title">The Drift is charted</h1>
     <div id="end-rank">Master Cartographer</div>
+    <div id="end-score-line">FINAL SCORE <span id="end-score-count">0</span></div>
    </div>
   </div>
   <p id="end-text">—</p>

@@ -1,85 +1,99 @@
-// routes.js — chart contracts and the fuel forecaster.
-// One job: make every route a decision you can read before you burn —
-import { laneInfluence } from './world.js';
-// Three ways to fly the same Reach. Chosen on the briefing screen; the
-// cards show fuel, streak pay and pace so the pick is informed in seconds.
+// routes.js — contracts and the fuel forecaster. One job: price every
+// leg before the pilot burns it, so route choice is a readable decision.
+import { lanePushAt } from './world.js';
+
+// Three ways to fly the same Drift, picked on the briefing screen.
 export const CONTRACTS = [
   {
     id: 'surveyor', name: 'SURVEYOR', tagline: 'The full chart, flown clean.',
     detail: 'Survey all 13 sites. Balanced pay, standard tanks.',
     pace: 'STEADY · dock freely',
-    fuel: 100, dataScale: 1, streakBonus: 0.25, timeBonus: 0.4,
+    fuel: 100, streakBonus: 0.25, timeRate: 0.4,
   },
   {
     id: 'streak', name: 'STREAK RUNNER', tagline: 'Never dock. Chain everything.',
-    detail: 'Survey all 13 without docking for a ×2 data finish. Streaks pay +40% a link.',
+    detail: 'Survey all 13 without docking. Streaks pay +40% a link, and a no-dock finish adds +400.',
     pace: 'FAST · no-dock bonus',
-    fuel: 92, dataScale: 1, streakBonus: 0.4, timeBonus: 0.4, noDockBonus: true,
+    fuel: 92, streakBonus: 0.4, timeRate: 0.4, noDockBonus: true,
   },
   {
     id: 'deep', name: 'DEEP REACH', tagline: 'The outer dark pays double.',
-    detail: 'Outer Dark sites pay double data. Thinner tanks — the lanes and giants carry you.',
+    detail: 'Outer Dark sites pay double data. Thinner tanks — lanes and giants carry you.',
     pace: 'RISKY · outer ×2 data',
-    fuel: 84, dataScale: 1, streakBonus: 0.25, timeBonus: 0.55, outerDouble: true,
+    fuel: 84, streakBonus: 0.25, timeRate: 0.55, outerDouble: true,
   },
 ];
+
 export function contractById(id) {
   return CONTRACTS.find((c) => c.id === id) || CONTRACTS[0];
 }
-// Rough fuel to fly a straight leg: cruise burn per unit, eased when a
+
 const BURN_PER_UNIT = 0.011;
-const CRUISE_SPEED = 285;
-export function forecastLeg(world, ship, tx, ty) {
-  const dx = tx - ship.x, dy = ty - ship.y;
+const CRUISE = 290;
+
+// Price a straight leg from a point to a target. A lane blowing with
+// the leg cuts the bill; a headwind lane raises it.
+export function priceLeg(world, from, tx, ty) {
+  const dx = tx - from.x;
+  const dy = ty - from.y;
   const dist = Math.hypot(dx, dy);
   let factor = 1;
-  const mid = laneInfluence(world, ship.x + dx * 0.5, ship.y + dy * 0.5);
+  const mid = lanePushAt(world, from.x + dx * 0.5, from.y + dy * 0.5);
   if (mid && dist > 0) {
     const along = (mid.fx * dx + mid.fy * dy) / dist;
     factor = 1 - 0.45 * along * mid.falloff;
   }
-  const fuel = dist * BURN_PER_UNIT * factor;
-  const eta = Math.max(3, Math.round(dist / CRUISE_SPEED + 4));
-  return { dist: Math.round(dist), fuel: Math.ceil(fuel), eta, laneHelps: factor < 0.9, laneFights: factor > 1.1 };
+  return {
+    dist: Math.round(dist),
+    fuel: Math.ceil(dist * BURN_PER_UNIT * factor),
+    eta: Math.max(3, Math.round(dist / CRUISE + 4)),
+    windHelps: factor < 0.9,
+    windFights: factor > 1.1,
+  };
 }
-// Can the ship reach the target and still get home? The reserve verdict
-// the objective card shows: SAFE, TIGHT or STRANDING RISK.
-export function reserveVerdict(world, ship, target) {
+
+// Can the ship fly to the target and still get home? SAFE, TIGHT, a
+// one-way gamble, or simply not enough fuel — said in plain words.
+export function reserveCheck(world, ship, target) {
   const home = world.sites[0];
-  const out = forecastLeg(world, ship, target.x, target.y);
-  const back = forecastLeg(world, { x: target.x, y: target.y }, home.x, home.y);
+  const out = priceLeg(world, ship, target.x, target.y);
+  const back = priceLeg(world, target, home.x, home.y);
   const need = out.fuel + back.fuel;
   if (ship.fuel >= need + 14) return { level: 'safe', label: 'RESERVE SAFE', out, back };
   if (ship.fuel >= need) return { level: 'tight', label: 'RESERVE TIGHT', out, back };
   if (ship.fuel >= out.fuel) return { level: 'risk', label: 'ONE-WAY LEG — FIND FUEL', out, back };
   return { level: 'short', label: 'NOT ENOUGH FUEL FOR THIS LEG', out, back };
 }
-// Fuel the ship must keep to fly straight home from where it is — the
-// tick drawn on the fuel gauge so "can I still get home?" is one glance.
-export function homeReserve(world, ship) {
-  const home = world.sites[0];
-  return forecastLeg(world, ship, home.x, home.y).fuel;
+
+// Fuel needed to fly straight home from here — the white tick drawn on
+// the fuel gauge, so "can I still get home?" is one glance.
+export function fuelHome(world, ship) {
+  return priceLeg(world, ship, world.sites[0].x, world.sites[0].y).fuel;
 }
-export function dataPayout(contract, site, streak) {
+
+// Straight-line reach on current tanks: the dashed circle on the chart.
+export function tankReach(ship) {
+  return Math.round(ship.fuel / BURN_PER_UNIT);
+}
+
+export function basePayout(contract, site, streak) {
   let base = site.data;
   if (contract.outerDouble && site.sector === 'outer') base *= 2;
   const mult = 1 + contract.streakBonus * Math.min(4, Math.max(0, streak - 1));
-  return Math.round(base * mult * contract.dataScale);
+  return Math.round(base * mult);
 }
-// Nerve bonus: surveying the Outer Dark on thin tanks pays half again.
-// The Reach rewards the pilot who stays out when home is calling.
-export const NERVE_FUEL_LINE = 30;
+
+// Nerve: surveying the Outer Dark on thin tanks pays half again. The
+// Drift rewards the pilot who stays out when home is calling.
+export const NERVE_LINE = 30;
 export const NERVE_MULT = 1.5;
-export function nerveReady(ship, site) {
-  return !!site && site.sector === 'outer' && !site.surveyed && ship.fuel < NERVE_FUEL_LINE;
+
+export function nerveLive(ship, site) {
+  return !!site && site.sector === 'outer' && !site.surveyed && ship.fuel < NERVE_LINE;
 }
-export function payoutWithNerve(contract, site, streak, ship) {
-  const base = dataPayout(contract, site, streak);
-  if (nerveReady(ship, site)) return { data: Math.round(base * NERVE_MULT), nerve: true, base };
+
+export function payoutFor(contract, site, streak, ship) {
+  const base = basePayout(contract, site, streak);
+  if (nerveLive(ship, site)) return { data: Math.round(base * NERVE_MULT), nerve: true, base };
   return { data: base, nerve: false, base };
-}
-// Straight-line reach on current fuel — the circle drawn on the star
-// chart so "how far can I still go?" is one glance, not arithmetic.
-export function fuelRange(ship) {
-  return Math.round(ship.fuel / BURN_PER_UNIT);
 }
