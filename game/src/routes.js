@@ -1,23 +1,28 @@
 // routes.js — chart contracts and the fuel forecaster.
-// One job: make every route a decision you can read before you burn.
+// One job: make every route a decision you can read before you burn —
+// price in fuel, time to fly it, and whether home stays in reach.
 
 import { laneInfluence } from './world.js';
 
-// Three ways to fly the same Reach. Chosen on the briefing screen.
+// Three ways to fly the same Reach. Chosen on the briefing screen; the
+// cards show fuel, streak pay and pace so the pick is informed in seconds.
 export const CONTRACTS = [
   {
     id: 'surveyor', name: 'SURVEYOR', tagline: 'The full chart, flown clean.',
     detail: 'Survey all 13 sites. Balanced pay, standard tanks.',
+    pace: 'STEADY · dock freely',
     fuel: 100, dataScale: 1, streakBonus: 0.25, timeBonus: 0.4,
   },
   {
     id: 'streak', name: 'STREAK RUNNER', tagline: 'Never dock. Chain everything.',
     detail: 'Survey all 13 without docking for a ×2 data finish. Streaks pay +40% a link.',
+    pace: 'FAST · no-dock bonus',
     fuel: 92, dataScale: 1, streakBonus: 0.4, timeBonus: 0.4, noDockBonus: true,
   },
   {
     id: 'deep', name: 'DEEP REACH', tagline: 'The outer dark pays double.',
     detail: 'Outer Dark sites pay double data. Thinner tanks — the lanes and giants carry you.',
+    pace: 'RISKY · outer ×2 data',
     fuel: 84, dataScale: 1, streakBonus: 0.25, timeBonus: 0.55, outerDouble: true,
   },
 ];
@@ -27,8 +32,10 @@ export function contractById(id) {
 }
 
 // Rough fuel to fly a straight leg: cruise burn per unit, eased when a
-// solar-wind lane runs with you, heavier against it.
+// solar-wind lane runs with you, heavier against it. ETA assumes a
+// cruising autopilot with a braking approach.
 const BURN_PER_UNIT = 0.011;
+const CRUISE_SPEED = 285;
 
 export function forecastLeg(world, ship, tx, ty) {
   const dx = tx - ship.x, dy = ty - ship.y;
@@ -40,7 +47,8 @@ export function forecastLeg(world, ship, tx, ty) {
     factor = 1 - 0.45 * along * mid.falloff;
   }
   const fuel = dist * BURN_PER_UNIT * factor;
-  return { dist: Math.round(dist), fuel: Math.ceil(fuel), laneHelps: factor < 0.9, laneFights: factor > 1.1 };
+  const eta = Math.max(3, Math.round(dist / CRUISE_SPEED + 4));
+  return { dist: Math.round(dist), fuel: Math.ceil(fuel), eta, laneHelps: factor < 0.9, laneFights: factor > 1.1 };
 }
 
 // Can the ship reach the target and still get home? The reserve verdict
@@ -54,6 +62,13 @@ export function reserveVerdict(world, ship, target) {
   if (ship.fuel >= need) return { level: 'tight', label: 'RESERVE TIGHT', out, back };
   if (ship.fuel >= out.fuel) return { level: 'risk', label: 'ONE-WAY LEG — FIND FUEL', out, back };
   return { level: 'short', label: 'NOT ENOUGH FUEL FOR THIS LEG', out, back };
+}
+
+// Fuel the ship must keep to fly straight home from where it is — the
+// tick drawn on the fuel gauge so "can I still get home?" is one glance.
+export function homeReserve(world, ship) {
+  const home = world.sites[0];
+  return forecastLeg(world, ship, home.x, home.y).fuel;
 }
 
 export function dataPayout(contract, site, streak) {

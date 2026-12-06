@@ -1,14 +1,19 @@
-// world.js — the Meridian Reach, third survey edition.
-// One job: build the map — 13 survey sites in three sectors, solar-wind
-// lanes, gravity wells, hazards, salvage beacons and the starfield.
+// world.js — the Meridian Reach, fourth survey edition.
+// One job: build the map — 13 survey sites in three colour-coded sectors,
+// solar-wind lanes, gravity wells, hazards, salvage beacons, a layered
+// starfield with dust washes, and a guaranteed close first survey so the
+// opening minute always pays off.
 
 export const WORLD_W = 7200;
 export const WORLD_H = 5400;
 
+// Sectors ring Port Meridian. Each carries a colour used everywhere —
+// planet halo, chart ring, minimap and HUD chip — so "where am I in the
+// chart" reads at a glance in any frame.
 export const SECTORS = [
-  { id: 'inner', label: 'INNER SHOALS', ring: [620, 1500], bonus: 60 },
-  { id: 'mid', label: 'MIDDLE VERGE', ring: [1500, 2450], bonus: 120 },
-  { id: 'outer', label: 'OUTER DARK', ring: [2450, 3600], bonus: 220 },
+  { id: 'inner', label: 'INNER SHOALS', short: 'INNER', ring: [620, 1500], bonus: 60, hue: 168, css: '#4fe3c1' },
+  { id: 'mid', label: 'MIDDLE VERGE', short: 'MIDDLE', ring: [1500, 2450], bonus: 120, hue: 44, css: '#f2c14e' },
+  { id: 'outer', label: 'OUTER DARK', short: 'OUTER', ring: [2450, 3600], bonus: 220, hue: 275, css: '#c9a7ff' },
 ];
 
 export function makeRng(seed) {
@@ -23,9 +28,11 @@ const NAME_A = ['Vesper', 'Tallow', 'Cinder', 'Marrow', 'Quill', 'Sable', 'Ondin
 const NAME_B = ['Reach', 'Shoal', 'Crown', 'Deep', 'Verge', 'Hollow', 'Spire', 'Drift', 'Gate', 'Field', 'Rest', 'Tide', 'Loom', 'Anvil', 'Psalm'];
 
 // Thirteen places worth reaching. Each carries a kind, a yield, a short
-// story, and a sector; four carry boons that reshape the rest of the run.
+// story, and a sector; five carry boons that reshape the rest of the run.
+// The first plan is the tutorial anchor: it is placed close to port so a
+// new pilot banks a first discovery inside the opening minute.
 const SITE_PLANS = [
-  { kind: 'Verdant World', sector: 'inner', hue: 145, radius: 66, data: 14, alloys: 6, fuel: 0, trait: 'bands',
+  { kind: 'Verdant World', sector: 'inner', hue: 145, radius: 66, data: 14, alloys: 6, fuel: 8, trait: 'bands', anchor: true,
     text: 'Warm rain falls on fern seas. The canopy breathes out oxygen in slow green waves, and something below sings back at the ship.' },
   { kind: 'Garden Moon', sector: 'inner', hue: 95, radius: 48, data: 13, alloys: 8, fuel: 10, moon: true,
     text: 'A small moon terraced with gardens no gardener tends. Irrigation channels still run, clear and cold.' },
@@ -79,6 +86,15 @@ export function buildWorld(seed) {
   SITE_PLANS.forEach((plan, i) => {
     const sector = SECTORS.find((s) => s.id === plan.sector);
     let x = cx, y = cy, placed = false;
+    if (plan.anchor) {
+      // The opening survey: a short hop north-east of port, revealed at
+      // launch, so scan → fly → survey completes inside a minute.
+      const a = -0.9 + rng() * 0.35;
+      const d = 640 + rng() * 90;
+      x = cx + Math.cos(a) * d * 1.15;
+      y = cy + Math.sin(a) * d * 0.9;
+      placed = true;
+    }
     for (let attempt = 0; attempt < 80 && !placed; attempt++) {
       const ring = sector.ring[0] + rng() * (sector.ring[1] - sector.ring[0]);
       const angle = (i / SITE_PLANS.length) * Math.PI * 2 + rng() * 0.8 + attempt * 0.31;
@@ -87,13 +103,14 @@ export function buildWorld(seed) {
       placed = sites.every((s) => dist2(x, y, s.x, s.y) > 580 * 580);
     }
     let name = '';
-    do { name = `${NAME_A[Math.floor(rng() * NAME_A.length)]} ${NAME_B[Math.floor(rng() * NAME_B.length)]}`; } while (usedNames.has(name));
+    do { name = `${NAME_A[Math.floor(rng() * NAME_A.length)]} ${NAME_B[Math.floor(rng() * NAME_B.length)]} `; name = name.trim(); } while (usedNames.has(name));
     usedNames.add(name);
     sites.push({
       id: i + 1, name, kind: plan.kind, sector: plan.sector, hue: plan.hue, radius: plan.radius,
       x, y, data: plan.data, alloys: plan.alloys, fuel: plan.fuel,
       home: false, revealed: i < 2, surveyed: false, surveyOrder: 0,
       text: plan.text, boon: plan.boon || null, trait: plan.trait || 'plain', gravity: !!plan.gravity,
+      anchor: !!plan.anchor,
       craters: Array.from({ length: 6 }, () => ({ dx: (rng() - 0.5) * 1.1, dy: (rng() - 0.5) * 1.1, r: 0.07 + rng() * 0.15 })),
       speckle: Array.from({ length: 16 }, () => ({ dx: (rng() - 0.5) * 1.5, dy: (rng() - 0.5) * 1.5, r: 0.02 + rng() * 0.05 })),
       ringed: !!plan.ringed,
@@ -144,9 +161,16 @@ export function buildWorld(seed) {
     r: 11 + rng() * 7, taken: false, spin: rng() * Math.PI * 2,
   })).filter((s) => sites.every((site) => dist2(s.x, s.y, site.x, site.y) > 200 * 200));
 
-  const stars = [0.2, 0.42, 0.72].map((depth) => ({
+  // Four parallax star layers plus slow dust washes: depth you can feel
+  // while drifting, and sector-tinted glows that make each ring of the
+  // Reach read as its own place.
+  const stars = [0.14, 0.3, 0.5, 0.78].map((depth) => ({
     depth,
-    points: Array.from({ length: 180 }, () => ({ x: rng() * 4200, y: rng() * 3200, r: 0.7 + rng() * 1.8, tw: rng() * Math.PI * 2, warm: rng() < 0.22 })),
+    points: Array.from({ length: 170 }, () => ({ x: rng() * 4200, y: rng() * 3200, r: 0.6 + rng() * 1.9, tw: rng() * Math.PI * 2, warm: rng() < 0.22 })),
+  }));
+  const dust = Array.from({ length: 9 }, (_, i) => ({
+    x: rng() * WORLD_W, y: rng() * WORLD_H, r: 700 + rng() * 900,
+    hue: [275, 200, 168, 44, 330][i % 5], alpha: 0.05 + rng() * 0.05,
   }));
 
   // A comet crosses the Reach on a slow diagonal: catch it for fuel.
@@ -155,7 +179,7 @@ export function buildWorld(seed) {
     r: 16, caught: false, respawn: 0,
   };
 
-  return { sites, lanes, beacons, nebulae, asteroids, shards, stars, comet };
+  return { sites, lanes, beacons, nebulae, asteroids, shards, stars, dust, comet };
 }
 
 export function surveyableCount(world) {

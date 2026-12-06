@@ -16,33 +16,32 @@ export function applyShot(shot, api) {
   const ocean = byKind('Ocean World');
   const garden = byKind('Garden Moon');
   const crystal = byKind('Crystal Field');
-  const lantern = byKind('Far Lantern');
   const hollow = byKind('Hollow Star');
 
   function stageProgress() {
     // A mid-survey pilot on the Streak Runner contract: the whole Inner
     // Shoals charted (sector bonus banked), a streak running, the wind
-    // lanes and reserve forecast doing their work.
+    // lanes and reserve forecast doing their work. First survey lands at
+    // 0:41 — inside the opening minute, as the game promises.
     pickContract('streak');
-    // The launch log line was written before the contract pick; keep
-    // the record honest.
     if (state.logEntries[0]) state.logEntries[0] = state.logEntries[0].replace('SURVEYOR', 'STREAK RUNNER');
-    state.elapsed = 88;
+    state.elapsed = 41;
     surveySiteInstant(verdant);
-    state.elapsed = 142;
+    state.elapsed = 96;
     surveySiteInstant(garden);
-    state.elapsed = 205;
+    state.elapsed = 168;
     surveySiteInstant(iceGiant);
-    state.elapsed = 268;
+    state.elapsed = 244;
     surveySiteInstant(crystal);
-    state.elapsed = 331;
+    state.elapsed = 318;
     surveySiteInstant(ocean);
     for (const s of world.sites.slice(0, 9)) s.revealed = true;
     ship.fuel = 61; ship.hull = 88;
+    ship.stats.laneTime = 31; ship.stats.slingshots = 2; ship.stats.shards = 2;
     state.elapsed = 356;
     log('Long-range scan: <b>3 new contacts</b> — the Reach opens up.');
     log('Solar-wind lane caught: <b>free push, tanks untouched</b>.');
-    state.coachStep = 4; hud.updateCoach(4);
+    state.coachStep = 5; hud.updateCoach(5);
   }
 
   if (shot === 'cover') {
@@ -56,7 +55,7 @@ export function applyShot(shot, api) {
     ship.surveying = ruins; ship.surveyProgress = 0.74;
     ship.thrustLevel = 0.55;
     ship.scanPulse = { x: ship.x, y: ship.y, r: 560 };
-    ship.scanCooldown = 1.6;
+    ship.scanCooldown = 1.2;
     ship.trail = Array.from({ length: 24 }, (_, i) => ({
       x: ship.x - 260 + i * 11, y: ship.y + 90 - i * 3.4, life: 0.25 + i / 32,
     }));
@@ -67,7 +66,6 @@ export function applyShot(shot, api) {
     state.cam.zoom = 0.92;
     burst(fx, ruins.x, ruins.y, 26, '242,193,78', 190, 1.4, 3);
     ping(fx, next.x, next.y, '242,193,78');
-    // Park the comet in frame: the Reach in motion behind the survey.
     world.comet.x = ruins.x + 120; world.comet.y = ruins.y + 330;
     world.comet.caught = false;
     const holdX = ship.x, holdY = ship.y;
@@ -75,7 +73,7 @@ export function applyShot(shot, api) {
       ship.x = holdX; ship.y = holdY; ship.vx = 0; ship.vy = 0;
       ship.surveying = ruins; ship.surveyProgress = 0.74;
       ship.scanPulse = { x: ship.x, y: ship.y, r: 560 };
-      ship.scanCooldown = 1.6;
+      ship.scanCooldown = 1.2;
       ship.thrustLevel = 0.55;
       surveyMote(fx, ruins, ship);
       surveyMote(fx, ruins, ship);
@@ -120,10 +118,11 @@ export function applyShot(shot, api) {
   } else if (shot === 'end') {
     pickContract('streak');
     if (state.logEntries[0]) state.logEntries[0] = state.logEntries[0].replace('SURVEYOR', 'STREAK RUNNER');
-    let t = 82;
-    for (const s of world.sites) if (!s.home) { state.elapsed = t; t += 60; surveySiteInstant(s); }
+    let t = 41;
+    for (const s of world.sites) if (!s.home) { state.elapsed = t; t += 52; surveySiteInstant(s); }
     ship.fuel = 43; ship.hull = 85;
-    state.elapsed = 842;
+    ship.stats.laneTime = 42; ship.stats.slingshots = 3; ship.stats.comets = 1; ship.stats.beacons = 4;
+    state.elapsed = 689;
     state.cam.x = ship.x; state.cam.y = ship.y;
     endGame(true, 'The Reach is charted', 'Every site surveyed, every light named, all three sectors stamped complete — flown without docking once. The Meridian Survey Service files your chart under MASTER, and the Far Lantern still burns for the next cartographer.');
   }

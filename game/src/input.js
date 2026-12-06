@@ -30,6 +30,5 @@ export function thrustVector() {
 }
 
 export function boosting() { return keys.has('ShiftLeft') || keys.has('ShiftRight'); }
-
 export function takeClick() { const c = click; click = null; return c; }
 export function takeWheel() { const w = wheelDelta; wheelDelta = 0; return w; }

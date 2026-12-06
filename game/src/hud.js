@@ -1,6 +1,7 @@
-// hud.js — DOM interface: resource readouts, objective tracker with fuel
-// forecast, sector progress, coach steps, discovery log and end screens.
-// One job: tell the pilot what's true, and what the next leg costs.
+// hud.js — DOM interface: resource readouts with a home-reserve tick,
+// objective tracker with fuel forecast and a reason to fly it, sector
+// progress, coach steps, discovery log and end screens.
+// One job: tell the pilot what's true, what the next leg costs, and why.
 
 const el = (id) => document.getElementById(id);
 
@@ -18,7 +19,9 @@ function buildPips(total) {
   el('chart-pips').innerHTML = Array.from({ length: total }, () => '<i></i>').join('');
 }
 
-export function updateHud(ship, surveyed, total, elapsed, score, contract) {
+// homeFuel: fuel needed to fly straight home from here — drawn as a tick
+// on the fuel bar so the reserve reads without doing arithmetic.
+export function updateHud(ship, surveyed, total, elapsed, score, contract, homeFuel) {
   const fuel = el('fuel-fill'), hull = el('hull-fill');
   fuel.style.width = `${Math.max(0, ship.fuel)}%`;
   fuel.classList.toggle('low', ship.fuel < 25);
@@ -26,6 +29,11 @@ export function updateHud(ship, surveyed, total, elapsed, score, contract) {
   hull.classList.toggle('low', ship.hull < 30);
   el('fuel-value').textContent = String(Math.ceil(ship.fuel));
   el('hull-value').textContent = String(Math.ceil(ship.hull));
+  const tick = el('fuel-home-tick');
+  if (tick && typeof homeFuel === 'number') {
+    tick.style.left = `${Math.min(100, homeFuel)}%`;
+    tick.classList.toggle('danger', ship.fuel < homeFuel);
+  }
   el('alloys-value').textContent = String(ship.alloys);
   el('data-value').textContent = String(ship.data);
   el('sites-value').textContent = `${surveyed}/${total}`;
@@ -36,7 +44,7 @@ export function updateHud(ship, surveyed, total, elapsed, score, contract) {
   el('score-value').textContent = String(score);
   el('contract-value').textContent = contract.name;
   const ready = ship.scanCooldown <= 0;
-  el('scan-fill').style.width = `${ready ? 100 : (1 - ship.scanCooldown / 4) * 100}%`;
+  el('scan-fill').style.width = `${ready ? 100 : (1 - ship.scanCooldown / 3) * 100}%`;
   el('scan-label').textContent = ready ? (ship.deepScan > 0 ? 'DEEP SCAN READY' : 'SCANNER READY') : 'SCANNER CHARGING';
   el('scan-label').style.color = ready ? '#4fe3c1' : '#9fb0d8';
   updateStreak(ship, contract);
@@ -59,7 +67,7 @@ function updateBuffs(ship) {
   if (ship.starlight) chips.push('STARLIGHT DRIVE');
   if (ship.sails) chips.push('AURORA SAILS');
   if (ship.maxHull > 100) chips.push(`ARK PLATING ${ship.maxHull}`);
-  if (ship.inLane) chips.push('IN SOLAR WIND');
+  if (ship.inLane) chips.push('IN SOLAR WIND — FREE PUSH');
   const key = chips.join('|');
   if (key === lastBuffKey) return;
   lastBuffKey = key;
@@ -68,11 +76,12 @@ function updateBuffs(ship) {
 
 export function updateSectors(sectors) {
   el('sector-strip').innerHTML = sectors.map((s) =>
-    `<span class="sector-chip ${s.done >= s.total ? 'complete' : ''}">${s.label} ${s.done}/${s.total}${s.done >= s.total ? ' ✓' : ''}</span>`).join('');
+    `<span class="sector-chip ${s.done >= s.total ? 'complete' : ''}" style="--sector:${s.css}">${s.label} ${s.done}/${s.total}${s.done >= s.total ? ' ✓' : ''}</span>`).join('');
 }
 
-// The objective tracker: next move, its price in fuel, and the reserve.
-export function updateObjective(objective, ship, surveyed, total, hiddenLeft, verdict) {
+// The objective tracker: next move, its price in fuel and time, the
+// reserve home, and why this leg matters to the chart.
+export function updateObjective(objective, ship, surveyed, total, hiddenLeft, verdict, why) {
   const main = el('objective-main'), sub = el('objective-sub'), reserve = el('objective-reserve');
   if (surveyed >= total) {
     main.textContent = 'Chart complete — well flown';
@@ -88,9 +97,9 @@ export function updateObjective(objective, ship, surveyed, total, hiddenLeft, ve
     return;
   }
   if (objective && verdict) {
-    main.textContent = `Survey ${objective.name} · ${verdict.out.dist} away`;
-    sub.textContent = `${objective.kind} — brake inside its orbit ring and press E. Chart ${surveyed}/${total}.`;
-    reserve.textContent = `LEG ≈${verdict.out.fuel} FUEL · HOME ≈${verdict.back.fuel} · ${verdict.label}${verdict.out.laneHelps ? ' · WIND WITH YOU' : ''}`;
+    main.textContent = `Survey ${objective.name} · ${verdict.out.dist} away · ~${verdict.out.eta}s`;
+    sub.textContent = why || `${objective.kind} — brake inside its orbit ring and press E. Chart ${surveyed}/${total}.`;
+    reserve.textContent = `LEG ≈${verdict.out.fuel} FUEL · HOME ≈${verdict.back.fuel} · ${verdict.label}${verdict.out.laneHelps ? ' · WIND WITH YOU' : ''}${verdict.out.laneFights ? ' · WIND AGAINST YOU' : ''}`;
     reserve.className = `reserve ${verdict.level}`;
     return;
   }
@@ -106,12 +115,13 @@ export function updateObjective(objective, ship, surveyed, total, hiddenLeft, ve
 }
 
 export function updateCoach(step) {
-  for (let i = 1; i <= 3; i++) {
+  for (let i = 1; i <= 4; i++) {
     const node = el(`coach-${i}`);
+    if (!node) continue;
     node.classList.toggle('done', i < step);
     node.classList.toggle('active', i === step);
   }
-  el('coach').classList.toggle('done', step > 3);
+  el('coach').classList.toggle('done', step > 4);
 }
 
 export function setPrompt(text) { el('prompt').textContent = text; }
@@ -128,10 +138,12 @@ export function addLog(html, kind = '', elapsed = 0) {
 
 export function clearLog() { el('log-entries').innerHTML = ''; }
 
-export function showDiscovery(site, { surveyed, total, dataGain, boon, nextSite, sectorDone }) {
+export function showDiscovery(site, { surveyed, total, dataGain, boon, nextSite, sectorDone, firstSurvey }) {
   el('discovery-name').textContent = site.name;
   el('discovery-kind').textContent = site.kind.toUpperCase();
-  el('discovery-progress').textContent = `CHART ${surveyed}/${total} · SITE ${site.surveyOrder} OF ${total}`;
+  el('discovery-progress').textContent = firstSurvey
+    ? `FIRST DISCOVERY · CHART ${surveyed}/${total} · SITE ${site.surveyOrder} OF ${total}`
+    : `CHART ${surveyed}/${total} · SITE ${site.surveyOrder} OF ${total}`;
   el('discovery-text').textContent = site.text;
   const yields = [`+${dataGain} DATA`];
   if (site.alloys) yields.push(`+${site.alloys} ALLOYS`);
@@ -146,7 +158,7 @@ export function showDiscovery(site, { surveyed, total, dataGain, boon, nextSite,
   el('discovery-next').textContent = boon && boon.id === 'chartkey'
     ? 'The Chart Key turns: every remaining contact now shows on your chart.'
     : nextSite
-    ? `Triangulated: ${nextSite.name} (${nextSite.kind}) now shows on your chart.`
+    ? `Triangulated: ${nextSite.name} (${nextSite.kind}) now shows on your chart. Follow the gold objective marker.`
     : surveyed >= total ? 'That was the last site. The Reach is charted.' : 'No new contact triangulated — scan to find the rest.';
   el('discovery').classList.remove('hidden');
 }
@@ -162,16 +174,32 @@ export function showChart(surveyed, total, objective) {
 }
 export function hideChart() { el('chart').classList.add('hidden'); }
 export function chartOpen() { return !el('chart').classList.contains('hidden'); }
-
 export function showPaused(on) { el('paused').classList.toggle('hidden', !on); }
 
-export function showEnd({ win, title, text, stats, logHtml, grade, rank, route, contractName }) {
+// End screen: grade seal, score with its working shown, honours earned,
+// the route in order, and — on a loss — exactly what ended the survey
+// and what to do differently next flight.
+export function showEnd({ win, title, text, stats, logHtml, grade, rank, route, contractName, breakdown, achievements, totalAchievements, cause }) {
   el('end-kicker').textContent = win ? `SURVEY COMPLETE · ${contractName}` : `SURVEY ENDED · ${contractName}`;
   el('end-grade').textContent = grade;
   el('end-rank').textContent = rank.toUpperCase();
   el('end-title').textContent = title;
   el('end-text').textContent = text;
+  const causeEl = el('end-cause');
+  if (cause) {
+    causeEl.innerHTML = `<b>${cause.headline}</b><span>${cause.tip}</span>`;
+    causeEl.classList.remove('hidden');
+  } else causeEl.classList.add('hidden');
   el('end-stats').innerHTML = stats.map(([label, value]) => `<div class="end-stat"><b>${value}</b>${label}</div>`).join('');
+  el('end-breakdown').innerHTML = (breakdown || []).map(([label, value]) =>
+    `<span class="break-chip ${value < 0 ? 'neg' : ''}">${label} <b>${value > 0 ? '+' : ''}${value}</b></span>`).join('');
+  const achEl = el('end-achievements');
+  if (achievements && achievements.length) {
+    achEl.innerHTML = `<div class="ach-head">HONOURS EARNED ${achievements.length}/${totalAchievements}</div>` +
+      achievements.map((a) => `<span class="ach-chip" title="${a.detail}">${a.name}</span>`).join('');
+  } else {
+    achEl.innerHTML = `<div class="ach-head">HONOURS 0/${totalAchievements} — streaks, wind and slingshots earn seals</div>`;
+  }
   el('end-route').innerHTML = route.length
     ? route.map((r) => `<span class="route-chip"><b>${r.order}</b> ${r.name} · ${r.when}</span>`).join('')
     : '<span class="route-chip">no sites charted</span>';
@@ -182,7 +210,6 @@ export function showEnd({ win, title, text, stats, logHtml, grade, rank, route, 
 export function hideEnd() { el('end').classList.add('hidden'); }
 export function hideStart() { el('start').classList.add('hidden'); }
 export function showStart() { el('start').classList.remove('hidden'); }
-
 export function markContract(id) {
   for (const card of document.querySelectorAll('.contract-card')) {
     card.classList.toggle('selected', card.dataset.contract === id);

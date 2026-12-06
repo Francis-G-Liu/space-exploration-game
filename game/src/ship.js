@@ -1,13 +1,14 @@
 // ship.js — the survey ship: thrust, drift, fuel, hull, scanning,
 // surveying, streaks, boons, solar-wind lanes and gravity slingshots.
-// One job: fly the Cartographer.
+// One job: fly the Cartographer — and remember how it was flown, so the
+// end screen can grade the route, not just the chart.
 
 import { WORLD_W, WORLD_H, laneInfluence } from './world.js';
 import { dataPayout } from './routes.js';
 
-export const SCAN_RADIUS = 1200;
-export const SCAN_COOLDOWN = 4;
-export const SURVEY_TIME = 2.6;
+export const SCAN_RADIUS = 1300;
+export const SCAN_COOLDOWN = 3;
+export const SURVEY_TIME = 2.0;
 export const SHARD_FUEL = 16;
 
 export function makeShip(home, contract) {
@@ -22,11 +23,12 @@ export function makeShip(home, contract) {
     deepScan: 0, starlight: false, sails: false,
     inNebula: false, inLane: false, sling: 0,
     trail: [],
+    // Flight record for achievements and the score breakdown.
+    stats: { slingshots: 0, laneTime: 0, shards: 0, beacons: 0, comets: 0, hits: 0, scans: 0, firstSurveyAt: null },
   };
 }
 
 export function speedOf(ship) { return Math.hypot(ship.vx, ship.vy); }
-
 export function scanRadiusOf(ship) {
   return ship.deepScan > 0 ? SCAN_RADIUS * 1.5 : SCAN_RADIUS;
 }
@@ -45,18 +47,19 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
   ship.deepScan = Math.max(0, ship.deepScan - dt);
   ship.sling = Math.max(0, ship.sling - dt);
   if (ship.scanPulse) {
-    ship.scanPulse.r += dt * 950;
+    ship.scanPulse.r += dt * 1050;
     if (ship.scanPulse.r > scanRadiusOf(ship)) ship.scanPulse = null;
   }
 
   // Autopilot course: steer toward the marker until close, then brake.
+  // Cruise is brisk so the opening hop to the first site feels snappy.
   let tx = thrust.x, ty = thrust.y;
   if (ship.course && tx === 0 && ty === 0) {
     const dx = ship.course.x - ship.x, dy = ship.course.y - ship.y;
     const d = Math.hypot(dx, dy);
     if (d < 60) ship.course = null;
     else {
-      const want = Math.min(270, d * 0.9);
+      const want = Math.min(315, d * 0.95);
       const wx = (dx / d) * want - ship.vx, wy = (dy / d) * want - ship.vy;
       const wl = Math.hypot(wx, wy);
       if (wl > 12) { tx = wx / wl; ty = wy / wl; }
@@ -68,7 +71,7 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
   const thrusting = (tx !== 0 || ty !== 0) && ship.fuel > 0;
   ship.thrustLevel = thrusting ? (boost ? 1 : 0.55) : 0;
   if (thrusting) {
-    const accel = boost ? 350 : 195;
+    const accel = boost ? 370 : 210;
     ship.vx += tx * accel * dt;
     ship.vy += ty * accel * dt;
     const burn = boost ? (ship.starlight ? 2.3 : 4.6) : 1.7;
@@ -82,6 +85,7 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
   const lane = laneInfluence(world, ship.x, ship.y);
   ship.inLane = !!lane;
   if (lane) {
+    ship.stats.laneTime += dt;
     const push = lane.lane.strength * lane.falloff * (ship.sails ? 2 : 1);
     ship.vx += lane.fx * push * dt;
     ship.vy += lane.fy * push * dt;
@@ -100,6 +104,7 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
       const tangential = Math.abs((ship.vx * -dy + ship.vy * dx) / d);
       if (tangential > 150 && ship.sling <= 0) {
         ship.sling = 6;
+        ship.stats.slingshots += 1;
         events.push({ type: 'sling', site });
       }
     }
@@ -107,7 +112,7 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
 
   const damp = Math.pow(0.86, dt);
   ship.vx *= damp; ship.vy *= damp;
-  const sp = speedOf(ship), cap = 460;
+  const sp = speedOf(ship), cap = 480;
   if (sp > cap) { ship.vx *= cap / sp; ship.vy *= cap / sp; }
   ship.x += ship.vx * dt;
   ship.y += ship.vy * dt;
@@ -116,7 +121,7 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
 
   // Engine trail ribbon, sampled for the renderer.
   ship.trail.push({ x: ship.x, y: ship.y, life: 1 });
-  if (ship.trail.length > 42) ship.trail.shift();
+  if (ship.trail.length > 46) ship.trail.shift();
   for (const p of ship.trail) p.life -= dt * 1.4;
 
   ship.inNebula = false;
@@ -141,6 +146,7 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
         const dmg = Math.min(16, 4 + impact * 0.05);
         ship.hull = Math.max(0, ship.hull - dmg);
         ship.invuln = 1.2;
+        ship.stats.hits += 1;
         events.push({ type: 'hit', x: rock.x, y: rock.y, dmg: Math.round(dmg) });
       }
     }
@@ -150,6 +156,7 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
     if (!shard.taken && Math.hypot(ship.x - shard.x, ship.y - shard.y) < shard.r + 20) {
       shard.taken = true;
       ship.fuel = Math.min(ship.maxFuel, ship.fuel + SHARD_FUEL);
+      ship.stats.shards += 1;
       events.push({ type: 'shard', x: shard.x, y: shard.y });
     }
   }
@@ -159,6 +166,7 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
       beacon.taken = true;
       ship.alloys += beacon.alloys;
       ship.fuel = Math.min(ship.maxFuel, ship.fuel + 8);
+      ship.stats.beacons += 1;
       events.push({ type: 'beacon', x: beacon.x, y: beacon.y, alloys: beacon.alloys });
     }
   }
@@ -182,6 +190,7 @@ export function updateShip(ship, world, thrust, boost, dt, events, contract) {
         comet.caught = true;
         comet.respawn = 75;
         ship.fuel = Math.min(ship.maxFuel, ship.fuel + 20);
+        ship.stats.comets += 1;
         events.push({ type: 'comet', x: comet.x, y: comet.y });
       }
     }
@@ -223,6 +232,7 @@ export function runScan(ship, world) {
   if (ship.scanCooldown > 0) return null;
   ship.scanCooldown = SCAN_COOLDOWN;
   ship.scanPulse = { x: ship.x, y: ship.y, r: 40 };
+  ship.stats.scans += 1;
   const found = [];
   for (const site of world.sites) {
     if (!site.revealed && Math.hypot(ship.x - site.x, ship.y - site.y) < scanRadiusOf(ship)) {
@@ -264,6 +274,21 @@ export function dockAtPort(ship) {
 export function scoreOf(ship, surveyed, elapsed, sectorBonus, contract) {
   const base = ship.data * 12 + ship.alloys * 6 + surveyed * 120 + ship.hull + ship.fuel - elapsed * contract.timeBonus;
   return Math.max(0, Math.round(base + sectorBonus));
+}
+
+// The end screen shows its working: every point traced to a choice.
+export function scoreBreakdown(ship, surveyed, elapsed, sectorBonus, contract, win) {
+  const lines = [
+    ['SURVEY DATA', ship.data * 12],
+    ['ALLOYS BANKED', ship.alloys * 6],
+    ['SITES CHARTED', surveyed * 120],
+    ['SECTOR BONUSES', sectorBonus],
+    ['SHIP BROUGHT HOME', Math.round(ship.hull + ship.fuel)],
+    ['TIME', -Math.round(elapsed * contract.timeBonus)],
+  ];
+  if (win) lines.push(['CHART COMPLETE', 500]);
+  if (win && contract.noDockBonus && ship.dockCount === 0) lines.push(['NO-DOCK FINISH', 400]);
+  return lines;
 }
 
 export function gradeOf(ship, surveyed, total, elapsed, win, contract) {

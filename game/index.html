@@ -14,7 +14,7 @@
   <div id="topbar">
     <div class="stat" id="stat-fuel">
       <span class="stat-label">FUEL</span>
-      <span class="bar"><span id="fuel-fill" class="fill fuel"></span></span>
+      <span class="bar"><span id="fuel-fill" class="fill fuel"></span><span id="fuel-home-tick" title="Fuel needed to fly home"></span></span>
       <span class="stat-value" id="fuel-value">100</span>
     </div>
     <div class="stat" id="stat-hull">
@@ -49,10 +49,11 @@
   </div>
 
   <div id="coach">
-    <div id="coach-title">FIRST SURVEY — THREE STEPS</div>
-    <div class="coach-step" id="coach-1"><span class="coach-box"></span><span><b>1 · Scan</b> — press <span class="key">Space</span> to reveal nearby sites</span></div>
-    <div class="coach-step" id="coach-2"><span class="coach-box"></span><span><b>2 · Fly</b> — <span class="key">WASD</span> thrust or <span class="key">Click</span> to set a course</span></div>
-    <div class="coach-step" id="coach-3"><span class="coach-box"></span><span><b>3 · Survey</b> — brake inside a site's orbit ring, press <span class="key">E</span></span></div>
+    <div id="coach-title">FIRST SURVEY — FOUR STEPS</div>
+    <div class="coach-step" id="coach-1"><span class="coach-box"></span><span><b>1 · Scan</b> — launch sweep pins your first contacts (<span class="key">Space</span> rescans)</span></div>
+    <div class="coach-step" id="coach-2"><span class="coach-box"></span><span><b>2 · Fly</b> — follow the gold compass: <span class="key">WASD</span> thrust or <span class="key">Click</span> to set a course</span></div>
+    <div class="coach-step" id="coach-3"><span class="coach-box"></span><span><b>3 · Survey</b> — brake inside a site's orbit ring, press <span class="key">E</span>, hold two seconds</span></div>
+    <div class="coach-step" id="coach-4"><span class="coach-box"></span><span><b>4 · Chain or dock</b> — streaks multiply data; the fuel tick shows what home costs</span></div>
   </div>
 
   <div id="log-panel">
@@ -101,9 +102,10 @@
 
 <div id="start" class="overlay start-overlay">
   <div class="panel start-panel">
-    <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7 · THIRD EDITION</div>
+    <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7 · FOURTH EDITION</div>
     <h1>STARLIGHT CARTOGRAPHER</h1>
     <p class="mission-line">Survey all <strong>13 sites</strong> of the uncharted Meridian Reach, sector by sector — and bring the chart home before your tanks run dry.</p>
+    <div class="promise-strip">YOUR FIRST DISCOVERY LANDS INSIDE 60 SECONDS — LAUNCH SWEEP PINS IT, THE GOLD COMPASS FLIES YOU THERE</div>
     <div class="steps-strip">
       <div class="step-card"><span class="step-num">1</span><b>SCAN</b><span>Space sweeps for hidden planets &amp; sites</span></div>
       <div class="step-arrow">→</div>
@@ -112,13 +114,13 @@
       <div class="step-card"><span class="step-num">3</span><b>SURVEY</b><span>Hold the orbit ring, press E — each site reveals the next</span></div>
     </div>
     <div class="contract-strip">
-      <button type="button" class="contract-card selected" data-contract="surveyor"><b>SURVEYOR</b><span>The full chart, flown clean. Balanced pay, standard tanks.</span></button>
-      <button type="button" class="contract-card" data-contract="streak"><b>STREAK RUNNER</b><span>Never dock. Streaks pay +40% a link; a no-dock finish boosts your grade.</span></button>
-      <button type="button" class="contract-card" data-contract="deep"><b>DEEP REACH</b><span>Outer Dark pays double data. Thinner tanks — wind and gravity carry you.</span></button>
+      <button type="button" class="contract-card selected" data-contract="surveyor"><b>SURVEYOR</b><span>The full chart, flown clean. Balanced pay, standard tanks.</span><span class="contract-stats">FUEL 100 · STREAK +25% · STEADY</span></button>
+      <button type="button" class="contract-card" data-contract="streak"><b>STREAK RUNNER</b><span>Never dock. Streaks pay +40% a link; a no-dock finish boosts your grade.</span><span class="contract-stats">FUEL 92 · STREAK +40% · NO-DOCK BONUS</span></button>
+      <button type="button" class="contract-card" data-contract="deep"><b>DEEP REACH</b><span>Outer Dark pays double data. Thinner tanks — wind and gravity carry you.</span><span class="contract-stats">FUEL 84 · OUTER ×2 DATA · RISKY</span></button>
     </div>
     <div class="goal-box">
-      <div><strong>ROUTE IS THE GAME</strong> The objective card prices every leg in fuel and warns when home is out of reach. Ice shards refuel you; Port Meridian refills and repairs — but docking resets your survey streak, and streaks multiply data.</div>
-      <div><strong>THE REACH PAYS FOR DISTANCE</strong> Finish the Inner Shoals, Middle Verge and Outer Dark for sector bonuses. Radiation nebulae chew the hull; asteroids hit hard; salvage beacons reward a detour.</div>
+      <div><strong>ROUTE IS THE GAME</strong> The objective card prices every leg in fuel and time, and the white tick on your fuel gauge is what flying home costs. Ice shards refuel you; Port Meridian refills and repairs — but docking resets your survey streak, and streaks multiply data.</div>
+      <div><strong>THE REACH PAYS FOR DISTANCE</strong> Finish the Inner Shoals, Middle Verge and Outer Dark for sector bonuses and honours. Radiation nebulae chew the hull; asteroids hit hard; salvage beacons and the comet reward a detour.</div>
     </div>
     <div class="controls-grid">
       <div><span class="key">W A S D</span> thrust (ship drifts)</div>
@@ -130,8 +132,8 @@
       <div><span class="key">P</span> pause · <span class="key">R</span> restart</div>
       <div><span class="key">1 2 3</span> pick contract · <span class="key">0</span> mute</div>
     </div>
-    <button id="launch" type="button">Launch survey</button>
-    <p class="tiny">Keyboard + mouse · works fully offline · every discovery is logged on your chart</p>
+    <button id="launch" type="button">▶ LAUNCH SURVEY</button>
+    <p class="tiny">Keyboard + mouse · works fully offline · every discovery is logged on your chart · S-rank and 12 honours await a clean flight</p>
   </div>
 </div>
 
@@ -146,7 +148,11 @@
       </div>
     </div>
     <p id="end-text">—</p>
+    <div id="end-cause" class="hidden"></div>
     <div id="end-stats"></div>
+    <div id="end-breakdown-title">SCORE — HOW IT WAS EARNED</div>
+    <div id="end-breakdown"></div>
+    <div id="end-achievements"></div>
     <div id="end-route-title">YOUR ROUTE — IN SURVEY ORDER</div>
     <div id="end-route"></div>
     <div id="end-log-title">FINAL DISCOVERY LOG</div>

@@ -47,7 +47,6 @@ export function setThrustLevel(level) {
 }
 export function setMuted(on) { muted = on; if (master) master.gain.value = on ? 0 : 0.5; }
 export function isMuted() { return muted; }
-
 export function playScan() { tone(420, 0.5, 'sine', 0.14, 1250); }
 export function playContact() { tone(880, 0.12, 'triangle', 0.16); tone(1320, 0.16, 'triangle', 0.12, null, 0.09); }
 export function playSurveyTick(step) { tone(520 + step * 90, 0.09, 'triangle', 0.1); }
@@ -58,6 +57,7 @@ export function playHit() { tone(140, 0.22, 'sawtooth', 0.2, 60); }
 export function playDock() { tone(330, 0.3, 'triangle', 0.14, 495); }
 export function playSling() { tone(300, 0.45, 'sine', 0.12, 900); }
 export function playSector() { [440, 554, 659].forEach((f, i) => tone(f, 0.3, 'triangle', 0.13, null, i * 0.08)); }
+export function playAchievement() { [659, 880, 1174].forEach((f, i) => tone(f, 0.28, 'triangle', 0.12, null, i * 0.07)); }
 export function playEnd(win) {
   if (win) [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.5, 'triangle', 0.15, null, i * 0.12));
   else [330, 262, 196].forEach((f, i) => tone(f, 0.5, 'triangle', 0.14, null, i * 0.16));
