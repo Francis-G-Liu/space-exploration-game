@@ -64,7 +64,16 @@ export function activeQuest(state) {
 
 // ---- Contract board: three standing offers, refreshed as they are fulfilled ----
 
-const CONTRACT_KINDS = ["haul", "surveyKind", "scan", "visit", "surveySector"];
+const CONTRACT_KINDS = ["haul", "surveyKind", "scan", "visit", "surveySector", "escort", "blind", "gyre"];
+
+// A blind-survey target must still be unscanned and unsurveyed; anything
+// else and the patron's nerve test is already spoiled.
+function blindTarget(state) {
+  const open = SITES.filter((s) =>
+    sectorUnlocked(state, s.sector) && !state.scanned[s.id] && !state.surveyed[s.id] &&
+    s.id !== state.at && ["planet", "derelict", "station"].includes(s.kind));
+  return open.length ? open[Math.floor(rng(state) * open.length)] : null;
+}
 
 function makeContract(state) {
   const kind = CONTRACT_KINDS[Math.floor(rng(state) * CONTRACT_KINDS.length)];
@@ -90,6 +99,32 @@ function makeContract(state) {
     const target = open.length ? open[Math.floor(rng(state) * open.length)] : siteById("vesper");
     return { id: `c${seq}`, kind, title: `Chart ${target.name}`, need: 1, targetId: target.id, base: 0, reward: { credits: 40 }, rewardText: "+40 credits" };
   }
+  if (kind === "escort") {
+    const depots = SITES.filter((s) => s.kind === "depot" && sectorUnlocked(state, s.sector) && s.id !== state.at);
+    const depot = depots[Math.floor(rng(state) * depots.length)];
+    return { id: `c${seq}`, kind, title: `Escort a cargo pod to ${depot.name}`, need: 1, targetId: depot.id, delivered: false, reward: { credits: 55, fuel: 10 }, rewardText: "+55 credits, +10 fuel" };
+  }
+  if (kind === "blind") {
+    const target = blindTarget(state);
+    if (target) {
+      return { id: `c${seq}`, kind, title: `Survey ${target.name} sight-unseen`, need: 1, targetId: target.id, reward: { credits: 65, probes: 1 }, rewardText: "+65 credits, +1 probe" };
+    }
+    const n = 2;
+    return { id: `c${seq}`, kind: "scan", title: `Scan ${n} uncharted sites`, need: n, base: scannedCount(state), reward: { credits: 30 }, rewardText: "+30 credits" };
+  }
+  if (kind === "gyre") {
+    // The race needs both mouths reachable: Drift and Crown both open.
+    if (!state.keys.driftKey || !state.keys.cinderCipher) {
+      const open = SITES.filter((s) => sectorUnlocked(state, s.sector) && !state.surveyed[s.id] && s.id !== state.at);
+      const target = open.length ? open[Math.floor(rng(state) * open.length)] : siteById("vesper");
+      return { id: `c${seq}`, kind: "visit", title: `Chart ${target.name}`, need: 1, targetId: target.id, base: 0, reward: { credits: 40 }, rewardText: "+40 credits" };
+    }
+    const mouths = (state.surveyed.gyremouth ? 1 : 0) + (state.surveyed.crownmouth ? 1 : 0);
+    if (mouths >= 2) {
+      return { id: `c${seq}`, kind: "haul", title: "Haul 4 samples to Gyre Market", need: 4, targetId: "gyre", base: state.soldSamples, reward: { credits: 49 }, rewardText: "+49 credits" };
+    }
+    return { id: `c${seq}`, kind, title: "Race the gyre: chart both mouths in 9 sols", need: 2 - mouths, base: mouths, deadlineSols: state.sols - 9, reward: { credits: 90, probes: 2 }, rewardText: "+90 credits, +2 probes" };
+  }
   const sector = Math.floor(rng(state) * 4);
   const names = ["Pale Shoals", "Ember Verge", "Hollow Drift", "Crown of Cinders"];
   return { id: `c${seq}`, kind: "surveySector", title: `Survey 2 ${names[sector]} sites`, need: 2, targetSector: sector, base: countSurveyed(state, sector), reward: { fuel: 15, credits: 20 }, rewardText: "+15 fuel, +20 credits" };
@@ -108,11 +143,26 @@ export function contractProgress(state, c) {
   else if (c.kind === "scan") got = scannedCount(state) - c.base;
   else if (c.kind === "visit") got = state.surveyed[c.targetId] ? 1 : 0;
   else if (c.kind === "surveySector") got = countSurveyed(state, c.targetSector) - c.base;
+  else if (c.kind === "escort") got = c.delivered ? 1 : 0;
+  else if (c.kind === "blind") got = state.blindSurveyed[c.targetId] ? 1 : 0;
+  else if (c.kind === "gyre") got = ((state.surveyed.gyremouth ? 1 : 0) + (state.surveyed.crownmouth ? 1 : 0)) - c.base;
   return Math.max(0, Math.min(c.need, got));
 }
 
 export function fillContracts(state) {
   while (state.contracts.length < 3) state.contracts.push(makeContract(state));
+}
+
+// Contracts that can no longer be fulfilled: a blind survey whose target
+// got scanned, a gyre race whose window closed. Returns the log line.
+export function contractVoid(state, c) {
+  if (c.kind === "blind" && state.scanned[c.targetId] && !state.surveyed[c.targetId]) {
+    return `CONTRACT VOID — ${siteById(c.targetId).name} was scanned; the patron wanted a sight-unseen survey. The board draws a fresh offer.`;
+  }
+  if (c.kind === "gyre" && state.sols < c.deadlineSols && contractProgress(state, c) < c.need) {
+    return "CONTRACT LAPSED — the gyre race window closed. The board draws a fresh offer.";
+  }
+  return null;
 }
 
 export { surveyedCount };

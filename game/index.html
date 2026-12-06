@@ -34,10 +34,12 @@
           <div id="title-controls">
             <div><b>CHART</b> click a site · <b>Enter</b> launch · <b>S</b> scan · <b>Tab</b> cycle</div>
             <div><b>FLIGHT</b> hold mouse or <b>W</b> to thrust · <b>A/D</b> turn · drift persists</div>
+            <div><b>BOARDING</b> derelicts: dock, EVA or hail — then 3 rooms of loot and risk</div>
             <div><b>ANOMALY</b> <b>Space</b> pulses — stop the ring in the bright band ×3</div>
           </div>
           <button id="begin-btn">BEGIN THE EXPEDITION →</button>
           <div id="title-first">First move: Vesper Prime is selected. Press Enter, fly the green ring, survey the glass plains.</div>
+          <div id="title-crew">“Vesper first, Captain. Easy glass, easy money — then we earn the dark.”<span>ILO VENN · NAVIGATOR</span></div>
         </div>
       </div>
       <div id="touchpad">
@@ -48,6 +50,7 @@
       </div>
     </section>
     <aside id="side">
+      <div id="crewline" aria-label="navigator"></div>
       <div id="sitecard"></div>
       <div id="actions"></div>
       <h3>Contract board</h3>
@@ -56,7 +59,7 @@
       <ol id="log" aria-label="expedition log"></ol>
     </aside>
   </main>
-  <footer id="hint">Chart: click a site · <b>Enter</b> launch/survey · <b>S</b> scan · <b>Tab</b> cycle · Flight: hold mouse / <b>W</b> thrust · <b>A/D</b> turn · <b>Space</b> pulse · <b>R</b> new expedition</footer>
+  <footer id="hint">Chart: click a site · <b>Enter</b> launch/survey · <b>S</b> scan · <b>Tab</b> cycle · Flight: hold mouse / <b>W</b> thrust · <b>A/D</b> turn · <b>Space</b> pulse · Boarding: <b>1–3</b> choose · <b>R</b> new expedition</footer>
 </div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div id="modal-card"></div></div>
 <script type="module" src="src/main.js"></script>

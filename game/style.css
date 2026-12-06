@@ -40,7 +40,7 @@ html, body { background: #05070f; color: #e8ecf7; font-family: "Segoe UI", syste
 
 /* ---- title screen: goal, controls and quest state over the live chart ---- */
 #title-screen { position: absolute; inset: 0; display: flex; align-items: stretch; justify-content: flex-end; z-index: 6; border-radius: 10px; overflow: hidden; }
-#title-card { width: 47%; max-width: 500px; background: linear-gradient(260deg, rgba(5,8,20,.96) 78%, rgba(5,8,20,.45)); padding: 22px 26px; display: flex; flex-direction: column; justify-content: center; }
+#title-card { width: 44%; max-width: 500px; background: linear-gradient(260deg, rgba(5,8,20,.96) 78%, rgba(5,8,20,.45)); padding: 22px 26px; display: flex; flex-direction: column; justify-content: center; }
 #title-kicker { font-size: 10px; letter-spacing: 2.2px; color: #57e6c9; font-weight: 700; }
 #title-card h1 { font-size: 40px; line-height: 1.02; letter-spacing: 2px; color: #ffd97a; margin: 8px 0 10px; text-shadow: 0 0 26px rgba(255,217,122,.35); }
 #title-goal { font-size: 13.5px; line-height: 1.5; color: #cfd8f2; }
@@ -48,6 +48,12 @@ html, body { background: #05070f; color: #e8ecf7; font-family: "Segoe UI", syste
 #title-quest { margin: 12px 0 4px; background: rgba(10,16,40,.85); border: 1px solid #2c3a66; border-left: 3px solid #ffd97a; border-radius: 6px; padding: 8px 11px; font-size: 12.5px; }
 #title-quest .tq-label { font-size: 9px; letter-spacing: 1.8px; color: #9aa7c7; }
 #title-quest b { color: #ffd97a; }
+#title-quest .pips { display: flex; gap: 5px; margin-top: 7px; }
+#title-quest .pip { width: 21px; height: 21px; border-radius: 50%; border: 1px solid #3a4d8f; color: #9aa7c7; font-size: 10.5px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+#title-quest .pip.done { background: #57e6c9; border-color: #57e6c9; color: #06231d; }
+#title-quest .pip.active { border-color: #ffd97a; color: #ffd97a; box-shadow: 0 0 8px rgba(255,217,122,.45); }
+#title-crew { margin-top: 12px; font-size: 12.5px; line-height: 1.5; color: #cfd8f2; font-style: italic; border-left: 3px solid #57e6c9; padding-left: 10px; }
+#title-crew span { display: block; font-style: normal; font-size: 9px; letter-spacing: 1.8px; color: #57e6c9; margin-top: 3px; }
 #title-controls { margin: 10px 0; font-size: 12px; line-height: 1.75; color: #9aa7c7; }
 #title-controls b { color: #57e6c9; }
 #begin-btn { align-self: flex-start; background: linear-gradient(180deg, #ffd97a, #ffb454); color: #23180a; border: 0; border-radius: 8px; font-size: 15px; font-weight: 800; letter-spacing: 1px; padding: 12px 22px; cursor: pointer; box-shadow: 0 4px 18px rgba(255,180,84,.35); }
@@ -62,6 +68,9 @@ body.touch #touchpad { display: flex; }
 
 /* ---- side panels ---- */
 #side { width: 316px; flex: 0 0 316px; background: #0a0f22; border: 1px solid #2c3a66; border-radius: 10px; padding: 10px; }
+#crewline { background: linear-gradient(180deg, #0d1f2e, #0a1626); border: 1px solid #2c4a66; border-left: 3px solid #57e6c9; border-radius: 8px; padding: 8px 11px; margin-bottom: 8px; }
+#crewline .crew-who { font-size: 9px; letter-spacing: 1.8px; color: #57e6c9; font-weight: 700; }
+#crewline .crew-text { font-size: 12.5px; line-height: 1.45; color: #e8ecf7; font-style: italic; margin-top: 2px; }
 #side h3 { font-size: 10px; letter-spacing: 2px; color: #9aa7c7; margin: 12px 0 6px; text-transform: uppercase; }
 #sitecard { background: #0d1430; border: 1px solid #2c3a66; border-radius: 8px; padding: 9px 11px; min-height: 96px; }
 #sitecard .site-name { font-size: 16px; font-weight: 800; }
@@ -89,11 +98,15 @@ body.touch #touchpad { display: flex; }
 #log li.find { border-left: 3px solid #ffd97a; }
 #log li.quest { border-left: 3px solid #57e6c9; }
 #log li.bad { border-left: 3px solid #ff5470; }
+#log li.crew { border-left: 3px solid #7dd8ff; color: #bfe9ff; font-style: italic; }
 #hint { text-align: center; font-size: 11.5px; color: #9aa7c7; padding: 8px 4px 2px; }
 #hint b { color: #57e6c9; }
 
 /* ---- modal: events and the debrief ---- */
 #modal { position: fixed; inset: 0; background: rgba(3,5,12,.72); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 14px; }
+/* Boarding keeps the wreck's cross-section in view beside the panel. */
+#modal.boarding { justify-content: flex-end; background: rgba(3,5,12,.45); }
+#modal.boarding #modal-card { width: min(540px, 96vw); }
 #modal-card { width: min(620px, 96vw); max-height: 92vh; overflow-y: auto; background: linear-gradient(180deg, #0d1430, #0a0f22); border: 1px solid #ffd97a; border-radius: 12px; padding: 20px 22px; box-shadow: 0 12px 48px rgba(0,0,0,.6); }
 #modal-card .m-kicker { font-size: 10px; letter-spacing: 2.2px; color: #57e6c9; font-weight: 700; }
 #modal-card h2 { font-size: 24px; letter-spacing: 1px; color: #ffd97a; margin: 5px 0 8px; }
@@ -102,11 +115,17 @@ body.touch #touchpad { display: flex; }
 #modal-card .m-choices button { text-align: left; background: #16224a; color: #e8ecf7; border: 1px solid #3a4d8f; border-radius: 8px; padding: 11px 14px; font-size: 13px; cursor: pointer; }
 #modal-card .m-choices button:hover { background: #1f3166; border-color: #ffd97a; }
 #modal-card .m-choices button b { color: #ffd97a; }
-#modal-card .grade { font-size: 54px; font-weight: 900; color: #ffd97a; line-height: 1; text-shadow: 0 0 30px rgba(255,217,122,.4); }
-#modal-card .score-lines { margin: 12px 0; font-size: 13px; }
-#modal-card .score-lines div { display: flex; justify-content: space-between; padding: 4px 2px; border-bottom: 1px dashed #2c3a66; }
+#modal-card .m-choices button:disabled { opacity: .38; cursor: default; }
+#modal-card .b-last { margin-top: 10px; background: #0a0f22; border: 1px solid #1b2850; border-left: 3px solid #ffd97a; border-radius: 6px; padding: 8px 11px; }
+#modal-card .b-last.bad { border-left-color: #ff5470; }
+#modal-card .b-salvage { margin-top: 8px; font-size: 12px; color: #9aa7c7; }
+#modal-card .b-salvage b { color: #57e6c9; }
+#modal-card .crew-note { margin-top: 10px; font-style: italic; color: #bfe9ff; border-left: 3px solid #7dd8ff; padding-left: 10px; }
+#modal-card .grade { font-size: 46px; font-weight: 900; color: #ffd97a; line-height: 1; text-shadow: 0 0 30px rgba(255,217,122,.4); }
+#modal-card .score-lines { margin: 9px 0; font-size: 12.5px; }
+#modal-card .score-lines div { display: flex; justify-content: space-between; padding: 2.5px 2px; border-bottom: 1px dashed #2c3a66; }
 #modal-card .score-lines .total { font-weight: 800; color: #ffd97a; border-bottom: 0; font-size: 15px; }
-#modal-card .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 12px 0; }
+#modal-card .stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin: 12px 0; }
 #modal-card .stat-grid div { background: #0a0f22; border: 1px solid #2c3a66; border-radius: 7px; padding: 7px 9px; text-align: center; }
 #modal-card .stat-grid label { display: block; font-size: 9px; letter-spacing: 1.4px; color: #9aa7c7; }
 #modal-card .stat-grid b { font-size: 17px; }
@@ -120,7 +139,15 @@ body.touch #touchpad { display: flex; }
 @media (max-width: 900px) {
   #stage { flex-direction: column; }
   #side { width: 100%; flex: none; }
-  #title-card { width: 100%; max-width: none; background: rgba(5,8,20,.93); }
+  /* The title card is taller than the shrunken canvas: on small screens
+     it becomes a panel under the chart instead of an overlay. */
+  #title-screen { position: relative; inset: auto; margin-top: 8px; border: 1px solid #2c3a66; }
+  #title-card { width: 100%; max-width: none; background: rgba(5,8,20,.93); padding: 16px 18px; }
   #title-card h1 { font-size: 30px; }
+  #title-goal { font-size: 12.5px; }
   #modal-card .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  #modal-card .m-choices button { min-height: 48px; }
+  #actions button { min-height: 44px; }
+  .res { min-width: 76px; }
+  #log { max-height: 220px; }
 }

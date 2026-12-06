@@ -46,6 +46,22 @@ export const EVENTS = [
     ],
   },
   {
+    id: "gardener", kicker: "SEED VAULT DRONE", title: "A gardener tends a drifting vault",
+    body: "An ancient drone circles a seed vault, pruning frost from its hull with infinite patience. It offers a trade in blinking semaphore: specimens for charts.",
+    choices: [
+      { label: "Trade specimens for its charts", detail: "−2 samples, +2 probes, 2 sites revealed", apply(s) { if (s.samples >= 2) { applyDelta(s, { samples: -2, probes: 2 }); const hidden = SITES.filter((x) => !s.scanned[x.id] && sectorUnlocked(s, x.sector)).slice(0, 2); for (const x of hidden) s.scanned[x.id] = true; return `The drone accepts two cases like communion wafers. Its charts resolve ${hidden.map((x) => x.name).join(" and ") || "nothing new"}, and it presses +2 probes into the airlock.`; } applyDelta(s, { probes: 1 }); return "We have no specimens to trade. The drone, after a long pause, gifts us +1 probe anyway. Gardeners are like that."; } },
+      { label: "Take its spare fuel cell", detail: "+14 fuel, −1 sol coupling it", apply(s) { applyDelta(s, { fuel: 14, sols: -1 }); return "A sol of careful coupling and the cell is ours: +14 fuel. The drone waves a pruning arm as we leave."; } },
+    ],
+  },
+  {
+    id: "echo", kicker: "YOUR OWN VOICE", title: "A transmission in your own voice",
+    body: "The comms catch a message in the captain's voice, timestamped next sol: “Mind the quiet between bells. Chart what the static hides.” The log has no record of sending it.",
+    choices: [
+      { label: "Heed the warning", detail: "−10 fuel detour, 2 sites revealed, +1 probe", apply(s) { applyDelta(s, { fuel: -10, probes: 1 }); const hidden = SITES.filter((x) => !s.scanned[x.id] && sectorUnlocked(s, x.sector)).slice(0, 2); for (const x of hidden) s.scanned[x.id] = true; return `We swing wide of the quiet lane (−10 fuel). The detour's long scan resolves ${hidden.map((x) => x.name).join(" and ") || "nothing new"}, and a derelict buoy yields +1 probe.`; } },
+      { label: "Log it as a curiosity", detail: "+15 credits guild anomaly bounty", apply(s) { applyDelta(s, { credits: 15 }); return "The guild pays a standing bounty for time-slip curiosities: +15 credits. Ilo files it under 'bells, quiet between'."; } },
+    ],
+  },
+  {
     id: "nebula", kicker: "QUIET NEBULA", title: "The nebula is calm and warm",
     body: "A pocket of still, sunlit gas. A sol spent drifting here would let the crew do deep repairs — but the charter clock ticks.",
     choices: [

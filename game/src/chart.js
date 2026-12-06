@@ -146,10 +146,17 @@ export function drawChart(ctx, state, stars, t) {
     ctx.textAlign = "left";
   }
 
+  // Arrival echo: slow rings breathing out from the ship's berth.
+  for (let i = 0; i < 2; i++) {
+    const phase = (t * 0.45 + i * 0.5) % 1;
+    ctx.strokeStyle = `rgba(87,230,201,${0.35 * (1 - phase)})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(hx, hy, 16 + phase * 34, 0, Math.PI * 2); ctx.stroke();
+  }
   // The ship, riding at its current site.
-  drawShip(ctx, hx + 20, hy - 20, -0.5 + Math.sin(t * 0.8) * 0.08, 1.15, false, t);
+  drawShip(ctx, hx + 22, hy - 22, -0.5 + Math.sin(t * 0.8) * 0.08, 1.35, false, t);
   ctx.fillStyle = "#ffd97a"; ctx.font = "700 10px sans-serif"; ctx.textAlign = "center";
-  ctx.fillText("LUMEN OF HOURS", hx + 20, hy - 36);
+  ctx.fillText("LUMEN OF HOURS", hx + 22, hy - 40);
   ctx.textAlign = "left";
 
   // Chart legend, bottom-left: teaches the rings at a glance.
@@ -174,6 +181,7 @@ function yieldTeaser(site) {
   if (y.credits) parts.push(`${y.credits} cr`);
   if (site.key === "driftKey") parts.push("DRIFT KEY");
   if (site.key === "cinderCipher") parts.push("CINDER CIPHER");
+  if (site.kind === "derelict") parts.push("BOARD HER — 3 rooms");
   if (site.kind === "vault") parts.push("needs 3 star keys");
   if (site.kind === "wormhole") parts.push("gyre shortcut");
   return parts.join(" · ");

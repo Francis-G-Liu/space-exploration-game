@@ -5,6 +5,8 @@ import { capsFor, surveyedCount, finalScore, gradeFor, honours } from "./state.j
 import { questStates, activeQuest, contractProgress } from "./missions.js";
 import { routeInfo } from "./chart.js";
 import { TRADE, UPGRADES, sellValue } from "./survey.js";
+import { boardingChoices } from "./boarding.js";
+import { NAVIGATOR, crewDebrief } from "./crew.js";
 
 const $ = (id) => document.getElementById(id);
 const HAZARD_WORDS = ["calm", "light rocks", "rocky", "brutal rocks"];
@@ -46,8 +48,23 @@ export function renderQuestBar(state) {
 export function renderTitleQuest(state) {
   const active = activeQuest(state);
   const el = $("title-quest");
-  if (!active) { el.innerHTML = `<div class="tq-label">CHARTER</div><b>Complete — the reach is charted.</b>`; return; }
-  el.innerHTML = `<div class="tq-label">CHARTER STEP ${active.index + 1} OF 7</div><b>${active.title}:</b> ${active.goal} (${active.got}/${active.need}) — reward: ${active.rewardText}.`;
+  const pips = questStates(state).map((q, i) =>
+    `<span class="pip ${q.done ? "done" : active && i === active.index ? "active" : ""}" title="${q.title}">${q.done ? "✓" : i + 1}</span>`).join("");
+  if (!active) { el.innerHTML = `<div class="tq-label">CHARTER</div><b>Complete — the reach is charted.</b><div class="pips">${pips}</div>`; return; }
+  el.innerHTML = `<div class="tq-label">CHARTER STEP ${active.index + 1} OF 7</div><b>${active.title}:</b> ${active.goal} (${active.got}/${active.need}) — reward: ${active.rewardText}.<div class="pips">${pips}</div>`;
+  const first = $("title-first");
+  if (first) {
+    first.textContent = surveyedCount(state) === 0
+      ? "First move: Vesper Prime is selected. Press Enter, fly the green ring, survey the glass plains."
+      : `Expedition in progress — ${surveyedCount(state)}/24 sites charted, charter step ${active.index + 1} of 7 under way. Take the helm.`;
+  }
+}
+
+// The navigator strip: Ilo's latest line, always on screen.
+export function renderCrew(state) {
+  const el = $("crewline");
+  if (!el) return;
+  el.innerHTML = `<div class="crew-who">${NAVIGATOR}</div><div class="crew-text">“${state.crewLine || "Chart table ready, Captain. Pick a site and we will earn the dark."}”</div>`;
 }
 
 export function renderSiteCard(state) {
@@ -83,6 +100,7 @@ function yieldText(site) {
   if (y.credits) parts.push(`${y.credits} credits`);
   if (site.key === "driftKey") parts.push("the DRIFT KEY");
   if (site.key === "cinderCipher") parts.push("the CINDER CIPHER");
+  if (site.kind === "derelict") parts.push("board her — dock, EVA or hail, then 3 rooms of loot and risk");
   if (site.kind === "vault") parts.push("needs 3 star keys to open");
   if (site.kind === "wormhole") parts.push("chart both mouths to ride free");
   return parts.join(", ") || "a quiet landing";
@@ -105,6 +123,7 @@ export function renderActions(state, ui) {
     } else if (!state.surveyed[here.id]) {
       if (here.kind === "anomaly") buttons.push(`<button id="act-anomaly" class="primary">BEGIN ANOMALY SCAN</button>`);
       else if (here.kind === "vault" && state.starKeys < 3) buttons.push(`<button disabled>VAULT SEALED — ${state.starKeys}/3 STAR KEYS</button>`);
+      else if (here.kind === "derelict") buttons.push(`<button id="act-survey" class="primary">BOARD ${here.name.toUpperCase()} — 3 ROOMS</button>`);
       else buttons.push(`<button id="act-survey" class="primary">SURVEY ${here.name.toUpperCase()}</button>`);
     }
     if (here.kind === "depot" && site.id === state.at) {
@@ -122,6 +141,8 @@ export function renderActions(state, ui) {
     buttons.push(`<button id="act-pulse" class="primary">PULSE (Space)</button>`);
   } else if (state.phase === "survey") {
     buttons.push(`<button disabled>SURVEYING…</button>`);
+  } else if (state.phase === "boarding") {
+    buttons.push(`<button disabled>BOARDING — CHOOSE IN THE BOARDING PANEL (keys 1–3)</button>`);
   }
   el.innerHTML = buttons.join("");
   if (ui && ui.onActionsRendered) ui.onActionsRendered();
@@ -130,9 +151,13 @@ export function renderActions(state, ui) {
 export function renderContracts(state) {
   $("contracts").innerHTML = state.contracts.map((c) => {
     const got = contractProgress(state, c);
+    let hint = "";
+    if (c.kind === "escort") hint = c.delivered ? " · pod delivered" : ` · fly the pod to ${siteById(c.targetId).name}`;
+    else if (c.kind === "blind") hint = " · survey it with NO probe scan first";
+    else if (c.kind === "gyre") hint = ` · ${Math.max(0, state.sols - c.deadlineSols)} sols left in the window`;
     return `<div class="contract-card">
       <div class="c-title">${c.title}</div>
-      <div class="c-meta">${got}/${c.need} · <span class="c-reward">${c.rewardText}</span></div>
+      <div class="c-meta">${got}/${c.need} · <span class="c-reward">${c.rewardText}</span>${hint}</div>
       <div class="c-bar"><i style="width:${(got / c.need) * 100}%"></i></div>
     </div>`;
   }).join("");
@@ -145,6 +170,7 @@ export function renderLog(state) {
 export function renderAll(state, ui) {
   renderResources(state);
   renderQuestBar(state);
+  renderCrew(state);
   renderSiteCard(state);
   renderActions(state, ui);
   renderContracts(state);
@@ -161,6 +187,7 @@ export function showBanner(text, sub = "") {
 }
 
 export function showEventModal(ev, onChoice) {
+  $("modal").classList.remove("boarding");
   const card = $("modal-card");
   card.innerHTML = `
     <div class="m-kicker">${ev.kicker}</div>
@@ -173,9 +200,39 @@ export function showEventModal(ev, onChoice) {
   });
 }
 
-export function hideModal() { $("modal").classList.add("hidden"); }
+export function hideModal() { $("modal").classList.add("hidden"); $("modal").classList.remove("boarding"); }
+
+// The boarding panel: approach choice first, then one room at a time.
+// Number keys 1–3 mirror the buttons (wired in main.js).
+export function showBoardingModal(state, b, onChoice) {
+  $("modal").classList.add("boarding");
+  const card = $("modal-card");
+  const choices = boardingChoices(state, b);
+  let head, body;
+  if (!b.approach) {
+    head = `Boarding the ${b.site.name}`;
+    body = b.def.intro;
+  } else {
+    const room = b.def.rooms[b.room];
+    head = `Room ${b.room + 1} of 3 — ${room.name}`;
+    body = room.text;
+  }
+  const last = b.lastText ? `<p class="b-last ${b.lastKind}">${b.lastText}</p>` : "";
+  const salvage = b.approach ? `<div class="b-salvage">Salvage so far: <b>${b.lootLines.join(", ") || "nothing yet"}</b> · hull ${state.hull} · probes ${state.probes}</div>` : "";
+  card.innerHTML = `
+    <div class="m-kicker">DERELICT BOARDING · ${b.site.name.toUpperCase()}${b.approach ? ` · ${b.approach.label.toUpperCase()}` : ""}</div>
+    <h2>${head}</h2>
+    <p>${body}</p>
+    ${last}${salvage}
+    <div class="m-choices">${choices.map((c, i) => `<button data-choice="${i}" ${c.disabled ? "disabled" : ""}><b>${i + 1}. ${c.label}</b> — ${c.detail}</button>`).join("")}</div>`;
+  $("modal").classList.remove("hidden");
+  card.querySelectorAll("[data-choice]").forEach((btn) => {
+    btn.addEventListener("click", () => onChoice(Number(btn.dataset.choice)));
+  });
+}
 
 export function renderDebrief(state, ending, onRestart) {
+  $("modal").classList.remove("boarding");
   const { total, lines } = finalScore(state);
   const won = ending.kind === "win";
   const grade = gradeFor(total, won);
@@ -198,11 +255,14 @@ export function renderDebrief(state, ending, onRestart) {
       <div><label>SAMPLES SOLD</label><b>${state.soldSamples}</b></div>
       <div><label>CONTRACTS</label><b>${state.contractsDone}</b></div>
       <div><label>JUMPS</label><b>${state.stats.jumps}</b></div>
+      <div><label>DERELICTS BOARDED</label><b>${state.stats.boardings}</b></div>
+      <div><label>PODS ESCORTED</label><b>${state.stats.escorts}</b></div>
       <div><label>HULL STRIKES</label><b>${state.stats.hits}</b></div>
       <div><label>SCANS</label><b>${state.stats.scans}</b></div>
       <div><label>EVENTS MET</label><b>${state.stats.eventsSeen}</b></div>
       <div><label>SOLS USED</label><b>${50 - state.sols}</b></div>
     </div>
+    <p class="crew-note">${crewDebrief(state, ending, grade)}</p>
     <div class="chain-recap">${quests.map((q, i) => `<span class="${q.done ? "done" : ""}">${q.done ? "✓" : "○"} ${i + 1}. ${q.title}</span>`).join(" &nbsp;·&nbsp; ")}</div>
     <div class="honours">${seals.map((s) => `<span class="honour-chip ${s.earned ? "" : "missed"}">${s.label}</span>`).join("")}</div>
     <button class="restart-btn" id="restart-btn">NEW EXPEDITION (R)</button>`;

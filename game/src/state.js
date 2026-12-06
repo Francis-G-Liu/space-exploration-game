@@ -28,7 +28,8 @@ export function newRun(seed) {
     upgrades: { engine: false, plating: false, scanner: false, tanks: false },
     contracts: [], contractsDone: 0, contractSeq: 0,
     log: [], questsClaimed: {}, soldSamples: 0,
-    stats: { jumps: 0, scans: 0, hits: 0, eventsSeen: 0, surveys: 0, bestSale: 0 },
+    blindSurveyed: {}, crewSeen: {}, crewLine: "",
+    stats: { jumps: 0, scans: 0, hits: 0, eventsSeen: 0, surveys: 0, bestSale: 0, boardings: 0, escorts: 0 },
     phase: "title", over: false, ending: null, lastEventId: "",
   };
 }
@@ -69,6 +70,12 @@ export function scannedCount(state) {
   return Object.values(state.scanned).filter(Boolean).length;
 }
 
+// Sites surveyed without a probe scan first — the blind-survey contracts
+// pay for exactly this nerve.
+export function blindSurveyCount(state) {
+  return Object.values(state.blindSurveyed).filter(Boolean).length;
+}
+
 // Score with a readable breakdown for the debrief.
 export function finalScore(state) {
   const quests = Object.keys(state.questsClaimed).length;
@@ -80,6 +87,8 @@ export function finalScore(state) {
     ["Credits in hand", state.credits],
     ["Fuel + hull remaining", state.fuel + state.hull],
     ["Star keys ×75", state.starKeys * 75],
+    ["Derelicts boarded ×50", state.stats.boardings * 50],
+    ["Blind surveys ×30", blindSurveyCount(state) * 30],
     ["Vault opened", state.surveyed.vault ? 300 : 0],
     ["First Light charted", state.surveyed.heart ? 500 : 0],
   ];
@@ -109,6 +118,9 @@ export function honours(state) {
     { id: "carto", label: "CARTOGRAPHER", earned: surveyed >= 18 },
     { id: "contract", label: "CONTRACT KEEPER", earned: state.contractsDone >= 4 },
     { id: "storm", label: "STORM RIDER", earned: state.stats.eventsSeen >= 3 },
+    { id: "wreckdiver", label: "WRECK DIVER", earned: state.stats.boardings >= 3 },
+    { id: "shepherd", label: "POD SHEPHERD", earned: state.stats.escorts >= 1 },
+    { id: "blind", label: "SIGHT-UNSEEN", earned: blindSurveyCount(state) >= 2 },
   ];
 }
 

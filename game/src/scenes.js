@@ -13,15 +13,39 @@ export function makeStars(seed, n, w, h) {
   return stars;
 }
 
-export function drawStarfield(ctx, stars, t, ox = 0, oy = 0, par = 1) {
+// Stars tint toward their sector's colour so each region of the chart
+// reads as a place even before its nebula registers. `layer` picks the
+// far sheet (small, dim) or the near sheet (bright) for parallax depth.
+export function drawStarfield(ctx, stars, t, ox = 0, oy = 0, par = 1, tintSector = null, layer = 0) {
   const w = ctx.canvas.width, h = ctx.canvas.height;
   for (const st of stars) {
+    if (layer === 1 && st.r < 1.35) continue;
+    if (layer === 2 && st.r >= 1.35) continue;
     const x = ((st.x - ox * par) % w + w) % w;
     const y = ((st.y - oy * par) % h + h) % h;
     const a = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.7 + st.tw));
-    ctx.fillStyle = st.warm ? `rgba(255,217,150,${a})` : `rgba(210,225,255,${a})`;
-    ctx.beginPath(); ctx.arc(x, y, st.r, 0, Math.PI * 2); ctx.fill();
+    let tint = null;
+    if (tintSector !== null && tintSector !== undefined) tint = SECTORS[tintSector].color;
+    else if (par === 1 && ox === 0) tint = sectorTintForX(x, w);
+    ctx.fillStyle = tint ? mixStar(tint, a, st.warm) : st.warm ? `rgba(255,217,150,${a})` : `rgba(210,225,255,${a})`;
+    ctx.beginPath(); ctx.arc(x, y, st.r * (layer === 1 ? 1.25 : 1), 0, Math.PI * 2); ctx.fill();
   }
+}
+
+function sectorTintForX(x, w) {
+  const f = x / w;
+  if (f < 0.34) return SECTORS[0].color;
+  if (f < 0.58) return SECTORS[1].color;
+  if (f < 0.78) return SECTORS[2].color;
+  return SECTORS[3].color;
+}
+
+function mixStar(hex, a, warm) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const base = warm ? [255, 217, 150] : [210, 225, 255];
+  const m = 0.38;
+  return `rgba(${Math.round(base[0] + (r - base[0]) * m)},${Math.round(base[1] + (g - base[1]) * m)},${Math.round(base[2] + (b - base[2]) * m)},${a})`;
 }
 
 // Soft coloured gas that makes each sector read as a place, not a rectangle.
@@ -37,7 +61,7 @@ export function drawNebula(ctx, sector, x, y, r, t) {
   }
 }
 
-function hexA(hex, a) {
+export function hexA(hex, a) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
@@ -206,6 +230,12 @@ export function drawSiteGlyph(ctx, site, x, y, r, state, t) {
 export function drawShip(ctx, x, y, angle, scale, thrust, t) {
   ctx.save();
   ctx.translate(x, y); ctx.rotate(angle); ctx.scale(scale, scale);
+  // Engine glow: a breathing halo so the ship reads against dark charts.
+  const glow = ctx.createRadialGradient(-8, 0, 1, -8, 0, thrust ? 30 : 17);
+  glow.addColorStop(0, thrust ? "rgba(255,190,90,0.5)" : "rgba(255,200,110,0.22)");
+  glow.addColorStop(1, "rgba(255,160,70,0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(-8, 0, thrust ? 30 : 17, 0, Math.PI * 2); ctx.fill();
   if (thrust) {
     const flame = 16 + Math.sin(t * 34) * 5 + Math.random() * 4;
     const g = ctx.createLinearGradient(-10, 0, -10 - flame, 0);

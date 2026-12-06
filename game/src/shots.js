@@ -1,6 +1,9 @@
-// Deterministic screenshot states (?shot=cover|map|event|end): each one is a
-// real game state reached through the game's own systems, staged for the
-// dossier portraits. Also exposes the test hooks the smoke suite drives.
+// Deterministic screenshot states (?shot=cover|flight|boarding|end): each
+// one is a real game state reached through the game's own systems, staged
+// for the dossier portraits. Also exposes the test hooks the smoke suite
+// drives. The cover keeps the title card over a live mid-expedition chart
+// so one glance shows the goal, the ship, a route, the site detail and
+// the charter progress together.
 
 import { siteById } from "./sites.js";
 import { addLog, applyDelta } from "./state.js";
@@ -20,32 +23,36 @@ function scanSites(state, ids) {
 export function applyShot(state, name, api) {
   if (name === "cover") {
     state.phase = "title";
-    scanSites(state, ["vesper", "tidepool", "glassfall", "shoalrest"]);
-    addLog(state, "The contract board posts three fresh offers. Every detour can pay for itself.", "quest");
+    chartSites(state, ["haven", "vesper", "tidepool", "glassfall"]);
+    scanSites(state, ["bell", "emberport", "moth", "shoalrest"]);
+    state.at = "vesper";
+    state.selected = "bell";
+    applyDelta(state, { sols: -4, samples: 5 });
+    api.claimProgress(); // claims step 1; Ilo's line lands in the log
+    addLog(state, "The Bellwether is plotted: a derelict with the drift key in her nav shrine. We board her next — dock, EVA or hail, then three rooms of loot and risk.", "find");
     return;
   }
-  if (name === "map") {
+  if (name === "flight") {
     state.phase = "chart";
-    chartSites(state, ["haven", "vesper", "tidepool", "glassfall", "emberport", "bell", "cinderflats"]);
-    scanSites(state, ["moth", "psalm", "gyre", "pale", "archive", "gyremouth"]);
-    state.at = "emberport";
-    state.selected = "psalm";
-    applyDelta(state, { fuel: -62, sols: -9, samples: 6 });
+    chartSites(state, ["haven", "vesper", "tidepool", "glassfall"]);
+    scanSites(state, ["bell", "emberport", "cinderflats"]);
     api.claimProgress();
-    addLog(state, "The drift key turns in its lock. Somewhere beyond the gyre, Psalm Static is already singing.", "quest");
+    applyDelta(state, { sols: -5, samples: 6 });
+    api.stageFlightShot("glassfall", "bell");
+    addLog(state, "Launched from Glassfall toward Bellwether (22 fuel, 2 sols).", "");
     return;
   }
-  if (name === "event") {
+  if (name === "boarding") {
     state.phase = "chart";
-    chartSites(state, ["haven", "vesper", "tidepool", "glassfall", "emberport", "bell", "cinderflats", "solace"]);
-    scanSites(state, ["moth", "psalm", "gyre"]);
-    state.at = "psalm";
-    state.selected = "psalm";
-    applyDelta(state, { fuel: -24, sols: -12, samples: 5, hull: -9 });
+    chartSites(state, ["haven", "vesper", "tidepool", "glassfall"]);
+    scanSites(state, ["bell", "emberport"]);
+    state.at = "bell";
+    state.selected = "bell";
+    applyDelta(state, { sols: -6, samples: 5, hull: -6 });
     api.claimProgress();
-    api.beginAnomaly(true);
-    addLog(state, "CONTRACT FULFILLED — survey a derelict. +35 credits, +1 probe. The board draws a fresh offer.", "quest");
-    addLog(state, "Psalm Static resolves into a chord. Three clean pulses will pick the cinder cipher out of it.", "find");
+    api.beginBoarding();
+    api.chooseBoardingChoice(2); // hail with a probe: risks priced in the open
+    api.chooseBoardingChoice(0); // search the pews -> room 2 panel
     return;
   }
   if (name === "end") {
@@ -55,12 +62,14 @@ export function applyShot(state, name, api) {
     state.selected = "heart";
     applyDelta(state, { sols: -31, hull: -12 });
     state.soldSamples = 24;
-    state.contractsDone = 5;
+    state.contractsDone = 6;
     state.stats.bestSale = 238;
-    state.stats.eventsSeen = 4;
+    state.stats.eventsSeen = 5;
     state.stats.jumps = 19;
     state.stats.hits = 3;
     state.stats.scans = 11;
+    state.stats.boardings = 3;
+    state.stats.escorts = 1;
     api.claimProgress();
     api.finishExpedition();
   }

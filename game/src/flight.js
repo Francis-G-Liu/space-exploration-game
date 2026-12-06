@@ -98,7 +98,10 @@ export function drawFlight(ctx, state, f, stars, t) {
   const w = ctx.canvas.width, h = ctx.canvas.height;
   ctx.fillStyle = "#05070f"; ctx.fillRect(0, 0, w, h);
   const camX = Math.max(0, Math.min(f.lane - w + 120, f.x - 300));
-  drawStarfield(ctx, stars, t, camX, 0, 0.35);
+  // Two parallax sheets in the destination sector's tint: far stars crawl,
+  // near stars sweep past, so speed is visible even in empty space.
+  drawStarfield(ctx, stars, t, camX, 0, 0.12, f.to.sector, 2);
+  drawStarfield(ctx, stars, t, camX, 0, 0.4, f.to.sector, 1);
   drawNebula(ctx, f.to.sector, w * 0.75, h * 0.4, 320, t);
 
   ctx.save();
@@ -121,10 +124,31 @@ export function drawFlight(ctx, state, f, stars, t) {
   ctx.fillStyle = "rgba(87,230,201,0.8)"; ctx.font = "600 10.5px sans-serif";
   ctx.fillText(f.wind > 0 ? "solar wind ↓ crab against it" : "solar wind ↑ crab against it", 220, 42);
 
-  // Drift trail and engine particles.
-  for (const p of f.trail) {
-    ctx.fillStyle = `rgba(140,170,255,${p.a * 0.5})`;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2); ctx.fill();
+  // Engine trail: a tapering ribbon of light behind the ship, brighter
+  // under thrust, so drift and burn read at a glance.
+  if (f.trail.length > 2) {
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i < f.trail.length; i++) {
+        const p0 = f.trail[i - 1], p1 = f.trail[i];
+        const age = i / f.trail.length;
+        ctx.strokeStyle = pass === 0
+          ? `rgba(255,170,90,${p1.a * 0.16})`
+          : `rgba(170,200,255,${p1.a * 0.55})`;
+        ctx.lineWidth = (pass === 0 ? 9 : 3.4) * age + 0.6;
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+      }
+    }
+  }
+  // Speed streaks when the ship is really moving.
+  const spd = Math.hypot(f.vx, f.vy);
+  if (spd > 130) {
+    ctx.strokeStyle = "rgba(210,225,255,0.28)"; ctx.lineWidth = 1.4;
+    for (let i = 0; i < 7; i++) {
+      const sx = f.x - 60 - ((i * 173 + Math.floor(t * 240)) % 260);
+      const sy = 60 + ((i * 97) % 480);
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 26, sy); ctx.stroke();
+    }
   }
   for (const p of f.particles) {
     ctx.fillStyle = p.spark ? `rgba(255,170,90,${p.life * 1.6})` : `rgba(255,200,120,${p.life})`;
@@ -134,10 +158,23 @@ export function drawFlight(ctx, state, f, stars, t) {
   // Departure and arrival sites.
   drawSiteGlyph(ctx, f.from, 90, 300, 16, state, t);
   const ax = f.lane - 70;
+  // Arrival ring: pulse rings contracting into the gate, chevrons turning.
+  for (let i = 0; i < 3; i++) {
+    const phase = (t * 0.7 + i / 3) % 1;
+    ctx.strokeStyle = `rgba(87,230,201,${0.5 * (1 - phase)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(ax, 300, 46 + (1 - phase) * 44, 0, Math.PI * 2); ctx.stroke();
+  }
   ctx.strokeStyle = "#57e6c9"; ctx.lineWidth = 2.6;
   ctx.beginPath(); ctx.arc(ax, 300, 46 + Math.sin(t * 3) * 3, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = "rgba(87,230,201,0.35)"; ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.arc(ax, 300, 58 + Math.sin(t * 3 + 1) * 3, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i < 4; i++) {
+    const a = t * 0.9 + (i / 4) * Math.PI * 2;
+    const cxp = ax + Math.cos(a) * 56, cyp = 300 + Math.sin(a) * 56;
+    ctx.save(); ctx.translate(cxp, cyp); ctx.rotate(a + Math.PI / 2);
+    ctx.fillStyle = "#57e6c9";
+    ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(5, 4); ctx.lineTo(-5, 4); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
   drawSiteGlyph(ctx, f.to, ax, 300, 17, state, t);
   ctx.fillStyle = "#e8ecf7"; ctx.font = "bold 12.5px sans-serif"; ctx.textAlign = "center";
   ctx.fillText(f.to.name, ax, 384);

@@ -32,7 +32,8 @@ export function drawSurvey(ctx, state, sv, t) {
 }
 
 // Applies a site's yield (and gate key) and returns readable haul lines.
-export function surveyHaul(state, site) {
+// `extra` merges boarding salvage ({delta, lines}) into the same haul.
+export function surveyHaul(state, site, extra = null) {
   const lines = [];
   const y = site.yield || {};
   const delta = {};
@@ -41,6 +42,13 @@ export function surveyHaul(state, site) {
   if (y.probes) { delta.probes = y.probes; lines.push(`+${y.probes} probes`); }
   if (y.hull) { delta.hull = y.hull; lines.push(`+${y.hull} hull patched`); }
   if (y.credits) { delta.credits = y.credits; lines.push(`+${y.credits} credits`); }
+  if (extra) {
+    for (const [k, v] of Object.entries(extra.delta || {})) delta[k] = (delta[k] || 0) + v;
+    for (const line of extra.lines || []) lines.push(`boarding salvage: ${line}`);
+  }
+  // Recorded before the survey marks the site scanned: blind-survey
+  // contracts pay for surveying a site no probe ever resolved.
+  state.blindSurveyed[site.id] = !state.scanned[site.id];
   applyDelta(state, delta);
   if (site.key === "driftKey" && !state.keys.driftKey) {
     state.keys.driftKey = true;
