@@ -1,174 +1,92 @@
-// input.js — keyboard thrust, boost, click-to-course, wheel zoom, and
-// touch flight: drag-stick thrust, tap-to-course, pinch zoom, buttons.
-const held = new Set();
-let pendingClick = null;
-let wheelSteps = 0;
-const stick = { active: false, id: null, ox: 0, oy: 0, x: 0, y: 0 };
-let touchBoost = false;
-let pinchDist = 0;
-const pointers = new Map();
+// input.js — keyboard, mouse course-plotting, and touch drag-stick + thumb buttons.
+// Exposes one input object the main loop polls each frame, plus one-shot action flags.
 
-export function isTouchDevice() {
-  return typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
-}
-
-function paintStick() {
-  const base = document.getElementById('stick');
-  const knob = document.getElementById('stick-knob');
-  if (!base || !knob) return;
-  if (!stick.active) { base.classList.remove('live'); return; }
-  base.classList.add('live');
-  base.style.left = `${stick.ox}px`;
-  base.style.top = `${stick.oy}px`;
-  knob.style.transform = `translate(calc(-50% + ${stick.x * 34}px), calc(-50% + ${stick.y * 34}px))`;
-}
-
-function wireTouchButtons(onAction) {
-  const bind = (id, code) => {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      btn.classList.add('held');
-      onAction(code);
-    });
-    const release = () => btn.classList.remove('held');
-    btn.addEventListener('pointerup', release);
-    btn.addEventListener('pointerleave', release);
-    btn.addEventListener('pointercancel', release);
+export function makeInput(canvas, hooks) {
+  const input = {
+    tx: 0, ty: 0, boost: false, brake: false,
+    actionPressed: false,   // E / SURVEY button, consumed by main
+    pausePressed: false, chartPressed: false, restartPressed: false,
+    keys: new Set(),
   };
-  bind('touch-scan', 'Space');
-  bind('touch-survey', 'KeyE');
-  bind('touch-chart', 'KeyM');
-  bind('touch-pause', 'KeyP');
-  const boostBtn = document.getElementById('touch-boost');
-  if (boostBtn) {
-    boostBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      touchBoost = true;
-      boostBtn.classList.add('held');
-    });
-    const off = () => { touchBoost = false; boostBtn.classList.remove('held'); };
-    boostBtn.addEventListener('pointerup', off);
-    boostBtn.addEventListener('pointerleave', off);
-    boostBtn.addEventListener('pointercancel', off);
+  const stick = { active: false, id: null, dx: 0, dy: 0 };
+
+  function recompute() {
+    let tx = 0, ty = 0;
+    if (input.keys.has('a') || input.keys.has('arrowleft')) tx -= 1;
+    if (input.keys.has('d') || input.keys.has('arrowright')) tx += 1;
+    if (input.keys.has('w') || input.keys.has('arrowup')) ty -= 1;
+    if (input.keys.has('s') || input.keys.has('arrowdown')) ty += 1;
+    if (stick.active) { tx = stick.dx; ty = stick.dy; }
+    input.tx = tx; input.ty = ty;
+    input.boost = input.keys.has('shift') || touchBoost;
+    input.brake = input.keys.has(' ') || touchBrake;
   }
-  if (isTouchDevice()) {
+
+  let touchBoost = false, touchBrake = false;
+
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    if (k === 'e' || k === 'enter') input.actionPressed = true;
+    if (k === 'p') input.pausePressed = true;
+    if (k === 'm') input.chartPressed = true;
+    if (k === 'r') input.restartPressed = true;
+    input.keys.add(k);
+    recompute();
+  });
+  window.addEventListener('keyup', e => { input.keys.delete(e.key.toLowerCase()); recompute(); });
+
+  // mouse: click the sky to plot an autopilot course; wheel zooms
+  canvas.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch') return;
+    hooks.onCourse(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); hooks.onZoom(e.deltaY < 0 ? 1.12 : 0.9); }, { passive: false });
+
+  // touch detection switches the layout to thumb controls
+  if (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) {
     document.body.classList.add('touch');
-    const panel = document.getElementById('touch-controls');
-    if (panel) panel.classList.remove('hidden');
-    const hint = document.getElementById('hint');
-    if (hint) hint.textContent = 'Drag left side to thrust · tap to set course · SCAN / SURVEY buttons · pinch to zoom';
   }
-}
 
-export function initInput(canvas, onAction) {
-  window.addEventListener('keydown', (e) => {
-    if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-    if (e.repeat) return;
-    held.add(e.code);
-    onAction(e.code);
-  });
-  window.addEventListener('keyup', (e) => held.delete(e.code));
-  canvas.addEventListener('mousedown', (e) => {
-    pendingClick = { x: e.clientX, y: e.clientY };
-  });
-  window.addEventListener('wheel', (e) => { wheelSteps += Math.sign(e.deltaY); }, { passive: true });
-
-  canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse') return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
-    if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
-      stick.active = false;
-      paintStick();
-      return;
-    }
-    if (e.clientX < window.innerWidth * 0.55 && !stick.active) {
-      stick.active = true;
-      stick.id = e.pointerId;
-      stick.ox = e.clientX;
-      stick.oy = e.clientY;
-      stick.x = 0;
-      stick.y = 0;
-      paintStick();
-    }
-  });
-  canvas.addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'mouse') return;
-    const p = pointers.get(e.pointerId);
-    if (!p) return;
-    p.x = e.clientX;
-    p.y = e.clientY;
-    if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinchDist > 0 && Math.abs(d - pinchDist) > 26) {
-        wheelSteps += d > pinchDist ? -1 : 1;
-        pinchDist = d;
-      }
-      return;
-    }
-    if (stick.active && e.pointerId === stick.id) {
-      const dx = e.clientX - stick.ox;
-      const dy = e.clientY - stick.oy;
-      const len = Math.hypot(dx, dy);
-      const mag = Math.min(1, len / 52);
-      if (len > 6) { stick.x = (dx / len) * mag; stick.y = (dy / len) * mag; }
-      else { stick.x = 0; stick.y = 0; }
-      paintStick();
-    }
-  });
-  const endPointer = (e) => {
-    if (e.pointerType === 'mouse') return;
-    const p = pointers.get(e.pointerId);
-    pointers.delete(e.pointerId);
-    if (pointers.size < 2) pinchDist = 0;
-    if (stick.active && e.pointerId === stick.id) {
-      const quick = p && performance.now() - p.t < 260 && Math.hypot(stick.x, stick.y) < 0.18;
-      if (quick) pendingClick = { x: e.clientX, y: e.clientY };
-      stick.active = false;
-      stick.id = null;
-      stick.x = 0;
-      stick.y = 0;
-      paintStick();
-      return;
-    }
-    if (p && performance.now() - p.t < 260) pendingClick = { x: e.clientX, y: e.clientY };
+  const zone = document.getElementById('stick-zone');
+  const knob = document.getElementById('stick-knob');
+  function stickMove(e) {
+    const r = zone.getBoundingClientRect();
+    let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; }
+    stick.dx = dx; stick.dy = dy;
+    knob.style.transform = 'translate(' + dx * 34 + 'px,' + dy * 34 + 'px)';
+    recompute();
+  }
+  zone.addEventListener('pointerdown', e => { stick.active = true; stick.id = e.pointerId; zone.setPointerCapture(e.pointerId); stickMove(e); });
+  zone.addEventListener('pointermove', e => { if (stick.active && e.pointerId === stick.id) stickMove(e); });
+  const stickEnd = e => {
+    if (e.pointerId !== stick.id) return;
+    stick.active = false; stick.dx = 0; stick.dy = 0;
+    knob.style.transform = '';
+    recompute();
   };
-  canvas.addEventListener('pointerup', endPointer);
-  canvas.addEventListener('pointercancel', endPointer);
-  wireTouchButtons(onAction);
-}
+  zone.addEventListener('pointerup', stickEnd);
+  zone.addEventListener('pointercancel', stickEnd);
 
-export function thrustVector() {
-  let x = 0;
-  let y = 0;
-  if (held.has('KeyA') || held.has('ArrowLeft')) x -= 1;
-  if (held.has('KeyD') || held.has('ArrowRight')) x += 1;
-  if (held.has('KeyW') || held.has('ArrowUp')) y -= 1;
-  if (held.has('KeyS') || held.has('ArrowDown')) y += 1;
-  const len = Math.hypot(x, y);
-  if (len) return { x: x / len, y: y / len };
-  if (stick.active && (stick.x !== 0 || stick.y !== 0)) return { x: stick.x, y: stick.y };
-  return { x: 0, y: 0 };
-}
+  const bindHold = (id, set) => {
+    const el = document.getElementById(id);
+    el.addEventListener('pointerdown', e => { e.preventDefault(); set(true); recompute(); });
+    el.addEventListener('pointerup', () => { set(false); recompute(); });
+    el.addEventListener('pointerleave', () => { set(false); recompute(); });
+  };
+  bindHold('btn-boost', v => { touchBoost = v; });
+  bindHold('btn-brake', v => { touchBrake = v; });
+  document.getElementById('btn-scan').addEventListener('pointerdown', e => { e.preventDefault(); input.actionPressed = true; });
+  document.getElementById('btn-chart').addEventListener('pointerdown', e => { e.preventDefault(); input.chartPressed = true; });
 
-export function boosting() {
-  return held.has('ShiftLeft') || held.has('ShiftRight') || touchBoost;
-}
+  // tap on the sky (touch) also plots a course
+  canvas.addEventListener('touchstart', e => {
+    const t = e.changedTouches[0];
+    if (t) hooks.onCourse(t.clientX, t.clientY);
+  }, { passive: true });
 
-export function takeClick() {
-  const c = pendingClick;
-  pendingClick = null;
-  return c;
-}
-
-export function takeWheel() {
-  const w = wheelSteps;
-  wheelSteps = 0;
-  return w;
+  return input;
 }

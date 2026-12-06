@@ -1,216 +1,131 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23f0bd4a'/%3E%3C/svg%3E">
-<title>Starlight Cartographer — chart the Aurelian Drift</title>
-<link rel="stylesheet" href="./style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Starlight Cartographer — Eighth Survey</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="game" aria-label="Starlight Cartographer: pilot a survey ship across an uncharted star system, scan for planets and sites, survey all 13 of them across three sectors, and complete the chart before your fuel runs out"></canvas>
-<div id="hud" class="hidden">
- <div id="topbar">
-  <div class="stat" id="stat-fuel">
-   <span class="stat-label">FUEL</span>
-   <span class="bar"><span id="fuel-fill" class="fill fuel"></span><span id="fuel-home-tick" title="Fuel needed to fly home"></span></span>
-   <span class="stat-value" id="fuel-value">100</span>
+<canvas id="scene"></canvas>
+
+<!-- top HUD -->
+<div id="hud-top">
+  <div id="fuel-card" class="card">
+    <div class="card-label">FUEL <span id="fuel-num">100</span></div>
+    <div id="fuel-bar"><div id="fuel-fill"></div><div id="fuel-home-tick" title="Fuel needed to fly home"></div></div>
+    <div id="fuel-note">home tick = fuel to return</div>
   </div>
-  <div class="stat" id="stat-hull">
-   <span class="stat-label">HULL</span>
-   <span class="bar"><span id="hull-fill" class="fill hull"></span></span>
-   <span class="stat-value" id="hull-value">100</span>
+  <div id="objective-card" class="card">
+    <div id="objective-quest">QUEST 1/15</div>
+    <div id="objective-name">Survey the first lost world</div>
+    <div id="objective-chips">
+      <span class="chip" id="chip-dist">— m</span>
+      <span class="chip" id="chip-eta">ETA —</span>
+      <span class="chip" id="chip-fuel">fuel ≈ —</span>
+      <span class="chip gold" id="chip-pay">pays —</span>
+    </div>
+    <div id="objective-why">Every chart you send home buys fuel and fame.</div>
   </div>
-  <div class="stat"><span class="stat-label">ALLOYS</span><span class="stat-value" id="alloys-value">0</span></div>
-  <div class="stat"><span class="stat-label">DATA</span><span class="stat-value" id="data-value">0</span></div>
-  <div class="stat chart-stat">
-   <span class="stat-label">CHART</span>
-   <span class="chart-pips" id="chart-pips"></span>
-   <span class="stat-value" id="sites-value">0/13</span>
+  <div id="score-card" class="card">
+    <div class="card-label">SCORE <span id="score-num">0</span></div>
+    <div id="chain-row"><span id="chain-mult">CHAIN ×1</span><div id="chain-bar"><div id="chain-fill"></div></div></div>
+    <div id="clock-row">T+ <span id="clock">0:00</span> · <span id="found-count">0/15 charted</span></div>
   </div>
-  <div class="stat"><span class="stat-label">TIME</span><span class="stat-value" id="time-value">0:00</span></div>
-  <div class="stat"><span class="stat-label">SCORE</span><span class="stat-value" id="score-value">0</span></div>
- </div>
- <div id="objective">
-  <div id="objective-kicker">NEXT OBJECTIVE · <span id="contract-value">SURVEYOR</span></div>
-  <div id="objective-main">Press Space to scan for contacts</div>
-  <div id="objective-sub">Uncharted sites hide beyond scanner range — fly out and sweep.</div>
-  <div id="objective-chips"></div>
-  <div id="objective-reserve" class="reserve"></div>
-  <div id="sector-strip"></div>
-  <div id="buffs"></div>
- </div>
- <div id="streak" class="hidden">
-  <span id="streak-label">SURVEY STREAK</span>
-  <span id="streak-value">×1</span>
-  <span id="streak-note">dock to reset</span>
- </div>
- <div id="coach">
-  <div id="coach-title">SURVEY QUESTS · <span id="quest-progress">QUEST 1/6</span></div>
-  <div id="quest-bar"><span id="quest-bar-fill"></span></div>
-  <div class="coach-step" id="coach-1"><span class="coach-box"></span><span><b>Q1 · Scan</b> — launch sweep pins your first contacts (<span class="key">Space</span> rescans) <em class="quest-reward">reward: targets on chart</em></span></div>
-  <div class="coach-step" id="coach-2"><span class="coach-box"></span><span><b>Q2 · Fly</b> — autopilot is set; follow the gold compass into the first orbit ring (<span class="key">WASD</span> / drag, or <span class="key">Click</span> / tap to re-plot) <em class="quest-reward">reward: survey unlocks</em></span></div>
-  <div class="coach-step" id="coach-3"><span class="coach-box"></span><span><b>Q3 · Survey</b> — brake inside the ring, press <span class="key">E</span>, hold two seconds <em class="quest-reward">reward: +20 fuel, first chart</em></span></div>
-  <div class="coach-step" id="coach-4"><span class="coach-box"></span><span><b>Q4 · Chain or dock</b> — survey a 2nd site without docking for a streak, or dock safe at Port Meridian <em class="quest-reward">reward: streak ×2 data</em></span></div>
-  <div class="coach-step" id="coach-5"><span class="coach-box"></span><span><b>Q5 · Finish the Inner Shoals</b> — chart all 4 inner sites <em class="quest-reward">reward: +150 sector bonus</em></span></div>
-  <div class="coach-step" id="coach-6"><span class="coach-box"></span><span><b>Q6 · Ride the Drift</b> — 10s in a solar-wind lane or one gravity slingshot <em class="quest-reward">reward: free speed, mastered</em></span></div>
-  <div id="quest-done" class="hidden">QUESTS COMPLETE — the Drift is yours. Chart all 13 and bring it home.</div>
- </div>
- <div id="quest-toast" class="hidden" role="status"><div id="quest-toast-title">QUEST COMPLETE</div><div id="quest-toast-reward"></div></div>
- <div id="pilot-note" class="hidden" role="status"><span id="pilot-note-kicker">PILOT NOTE</span><span id="pilot-note-text"></span></div>
- <div id="launch-banner" class="hidden" role="status"><div id="launch-banner-kicker">OBJECTIVE LOCKED — AUTOPILOT SET</div><div id="launch-banner-main"></div><div id="launch-banner-sub">Sit back or take the helm — WASD / drag thrusts, click re-plots the course</div></div>
- <div id="touch-controls" class="hidden" aria-label="Touch flight controls">
-  <div id="stick"><span id="stick-knob"></span></div>
+</div>
+
+<div id="banner" class="hidden"><div id="banner-title">COURSE SET</div><div id="banner-sub"></div></div>
+<div id="toast" class="hidden"></div>
+<div id="sector-stamp" class="hidden">SECTOR COMPLETE</div>
+<div id="event-strip" class="hidden"></div>
+
+<!-- discovery log -->
+<div id="log-card" class="card">
+  <div class="card-label">SURVEY LOG</div>
+  <ul id="log-list"></ul>
+</div>
+
+<div id="prompt" class="hidden">Press <b>E</b> to survey</div>
+<canvas id="minimap" width="180" height="180"></canvas>
+
+<!-- touch controls -->
+<div id="touch-ui">
+  <div id="stick-zone"><div id="stick-base"><div id="stick-knob"></div></div></div>
   <div id="touch-buttons">
-   <button type="button" class="touch-btn" id="touch-scan">SCAN</button>
-   <button type="button" class="touch-btn big" id="touch-survey">SURVEY</button>
-   <button type="button" class="touch-btn" id="touch-boost">BOOST</button>
-   <button type="button" class="touch-btn" id="touch-chart">CHART</button>
-   <button type="button" class="touch-btn" id="touch-pause">II</button>
+    <button id="btn-scan" class="tbtn gold">SURVEY</button>
+    <button id="btn-boost" class="tbtn">BOOST</button>
+    <button id="btn-brake" class="tbtn">BRAKE</button>
+    <button id="btn-chart" class="tbtn">CHART</button>
   </div>
- </div>
- <div id="log-panel">
-  <div id="log-title">DISCOVERY LOG</div>
-  <div id="log-entries"></div>
- </div>
- <div id="prompt"></div>
- <div id="hint">WASD thrust · Shift boost · Space scan · E survey · Click set course · M star chart · P pause</div>
- <div id="scan-meter"><span id="scan-fill"></span><span id="scan-label">SCANNER READY</span></div>
 </div>
-<div id="chart" class="overlay hidden">
- <div class="panel chart-panel">
-  <div class="chart-head">
-   <h2>STAR CHART — AURELIAN DRIFT</h2>
-   <div id="chart-progress"><span id="chart-progress-fill"></span><span id="chart-progress-label">CHART 0/13</span></div>
+
+<!-- star chart overlay -->
+<div id="chart-overlay" class="hidden">
+  <div id="chart-panel">
+    <div id="chart-head"><span>STAR CHART — AURELIAN DRIFT</span><button id="chart-close">✕</button></div>
+    <canvas id="chart-canvas" width="640" height="480"></canvas>
+    <div id="chart-foot">Gold ring = next survey · circle = fuel range from your ship · M or CHART to close</div>
   </div>
-  <canvas id="chart-canvas" width="800" height="540"></canvas>
-  <div class="chart-legend">
-   <span><i class="dot gold"></i> surveyed (numbered in order)</span>
-   <span><i class="dot pale"></i> revealed, unsurveyed</span>
-   <span><i class="dot faint"></i> unscanned contact</span>
-   <span><i class="dot neb"></i> radiation nebula</span>
-   <span><i class="dot wind"></i> solar-wind lane</span>
-   <span><i class="dot range"></i> fuel range from your ship</span>
-   <span>★ boon site</span>
-   <span id="chart-next"></span>
-  </div>
-  <p class="chart-note">Three sectors ring Port Meridian — finish a sector for its chart bonus. Every survey triangulates the nearest hidden contact. Press M or Esc to return to the helm.</p>
- </div>
 </div>
-<div id="discovery" class="overlay hidden">
- <div class="panel discovery-panel">
-  <div id="discovery-kicker">DISCOVERY LOGGED</div>
-  <div id="discovery-progress"></div>
-  <h2 id="discovery-name">—</h2>
-  <div id="discovery-kind">—</div>
-  <p id="discovery-text">—</p>
-  <div id="discovery-yield">—</div>
-  <div id="discovery-nerve" class="hidden"></div>
-  <div id="discovery-boon" class="hidden"></div>
-  <div id="discovery-sector" class="hidden"></div>
-  <div id="discovery-next"></div>
-  <button id="discovery-close" type="button">Continue survey (E)</button>
- </div>
+
+<!-- start screen -->
+<div id="start-screen">
+  <div id="start-panel">
+    <div id="start-kicker">MAKE.FUN · BEST SPACE EXPLORATION GAME</div>
+    <h1 id="start-title">STARLIGHT<br>CARTOGRAPHER</h1>
+    <div id="start-sub">The Eighth Survey</div>
+    <p id="start-goal">Survey all <b>15 lost worlds</b> across three sectors and bring the chart home before your fuel runs dry.</p>
+    <div id="control-cards">
+      <div class="ctl-card">
+        <div class="ctl-keys"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span></div>
+        <div class="ctl-name">FLY</div>
+        <div class="ctl-desc">Thrust &amp; drift. <b>Shift</b> boosts, <b>Space</b> brakes. Click to plot a course.</div>
+      </div>
+      <div class="ctl-card gold-card">
+        <div class="ctl-keys"><span class="key gold-key">E</span></div>
+        <div class="ctl-name">SURVEY</div>
+        <div class="ctl-desc">Reach the <b>gold ring</b>, press <b>E</b>. Chain surveys fast to multiply your score ×5.</div>
+      </div>
+      <div class="ctl-card">
+        <div class="ctl-keys"><span class="key">⛽</span></div>
+        <div class="ctl-name">SURVIVE</div>
+        <div class="ctl-desc">Watch the <b>home tick</b> on your fuel gauge. Dock at Port Meridian to refuel — or end the survey rich.</div>
+      </div>
+    </div>
+    <div id="timeline">
+      <div class="tl-step"><span class="tl-time">0:00</span> Launch — course to the first ring is already plotted</div>
+      <div class="tl-step"><span class="tl-time">0:20</span> Ride the gold beacon, brake inside the ring</div>
+      <div class="tl-step"><span class="tl-time">0:40</span> Press E — first chart pays bonus fuel</div>
+      <div class="tl-step"><span class="tl-time">1:00</span> Chain the next survey before the bar empties: ×2</div>
+    </div>
+    <button id="launch-btn">▶ LAUNCH THE SURVEY</button>
+    <div id="start-foot">Keyboard + mouse · touch drag-stick on mobile · M star chart · P pause · R restart · fully offline</div>
+  </div>
 </div>
-<div id="start" class="overlay start-overlay">
- <div class="hero">
-  <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7 · SEVENTH SURVEY</div>
-  <h1>STARLIGHT<br>CARTOGRAPHER</h1>
-  <p class="hero-goal">Survey all <strong>13 lost worlds</strong> of the Aurelian Drift — and bring the chart home before your fuel runs dry.</p>
-  <button id="launch" type="button">▶ LAUNCH SURVEY</button>
-  <div class="hero-controls" aria-label="How to play">
-   <div class="hero-ctl"><span class="ctl-icon">➤</span><b>FLY</b><span>Autopilot is pre-set to your first world. <span class="key">WASD</span> thrusts, <span class="key">Click</span> re-plots.</span></div>
-   <div class="hero-ctl"><span class="ctl-icon">◎</span><b>SURVEY</b><span>Stop inside the glowing ring, press <span class="key">E</span>, hold 2 seconds. First chart: <b>+20 fuel</b>.</span></div>
-   <div class="hero-ctl"><span class="ctl-icon">⛽</span><b>SURVIVE</b><span>The white tick on your fuel gauge is the trip home. Dock, skim ice, ride the wind.</span></div>
+
+<!-- settlement screen -->
+<div id="end-screen" class="hidden">
+  <div id="end-panel">
+    <div id="end-kicker">SURVEY COMPLETE</div>
+    <h2 id="end-title">The chart comes home</h2>
+    <div id="end-grade-row"><div id="grade-seal">S</div><div id="end-total-wrap"><div id="end-total-label">TOTAL SCORE</div><div id="end-total">0</div></div></div>
+    <table id="breakdown">
+      <tr><td>Survey data (15 worlds)</td><td id="bd-scan">0</td></tr>
+      <tr><td>Chain bonus (streak multipliers)</td><td id="bd-chain">0</td></tr>
+      <tr><td>Sector completion bonuses</td><td id="bd-sector">0</td></tr>
+      <tr><td>Event &amp; salvage bonuses</td><td id="bd-event">0</td></tr>
+      <tr><td>Fuel reserve bonus</td><td id="bd-fuel">0</td></tr>
+      <tr><td>Time bonus</td><td id="bd-time">0</td></tr>
+    </table>
+    <div id="end-cause"></div>
+    <div id="end-honours"></div>
+    <div id="end-recap"></div>
+    <button id="again-btn">↻ FLY THE SURVEY AGAIN</button>
   </div>
-  <div class="winlose-strip">
-   <span class="wl win">WIN — chart 13/13 and dock at Port Meridian</span>
-   <span class="wl lose">LOSE — fuel or hull hits zero out in the Drift</span>
-   <span class="wl time">ONE FLIGHT ≈ 8–12 MINUTES · FIRST DISCOVERY &lt; 60s</span>
-  </div>
- </div>
- <div class="panel start-panel">
-  <div class="sector-preview" aria-label="The three sectors of the Aurelian Drift">
-   <div class="sector-card inner"><b>INNER SHOALS</b><span>4 sites · gentle water</span><span class="sector-bonus">SECTOR BONUS +150</span></div>
-   <div class="sector-arrow">→</div>
-   <div class="sector-card middle"><b>MIDDLE VERGE</b><span>5 sites · wind &amp; giants</span><span class="sector-bonus">SECTOR BONUS +300</span></div>
-   <div class="sector-arrow">→</div>
-   <div class="sector-card outer"><b>OUTER DARK</b><span>4 sites · nebulae &amp; prizes</span><span class="sector-bonus">SECTOR BONUS +500</span></div>
-  </div>
-  <div class="timeline-strip" aria-label="Your first sixty seconds">
-   <span class="tl-step"><b>0s</b> LAUNCH SWEEP pins 3 contacts</span><span class="tl-arrow">→</span>
-   <span class="tl-step"><b>~15s</b> AUTOPILOT flies you to the ring</span><span class="tl-arrow">→</span>
-   <span class="tl-step"><b>~45s</b> FIRST CHART · +20 FUEL</span>
-  </div>
-  <div class="gauge-strip" aria-label="How to read your instruments">
-   <div class="gauge-card">
-    <div class="gauge-demo fuel-demo"><span class="gauge-fill-demo"></span><span class="gauge-tick-demo"></span></div>
-    <b>FUEL GAUGE</b><span>The white tick = fuel needed to fly home. Fuel left of the tick? Dock or find ice.</span>
-   </div>
-   <div class="gauge-card">
-    <div class="gauge-demo pips-demo"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div>
-    <b>CHART PIPS</b><span>13 dots, one per site. Gold = charted. Fill them all to win.</span>
-   </div>
-   <div class="gauge-card">
-    <div class="gauge-demo streak-demo">STREAK ×3 · +50%</div>
-    <b>SURVEY STREAK</b><span>Chain surveys without docking and data pays more. Docking resets it.</span>
-   </div>
-  </div>
-  <div class="contract-strip">
-   <button type="button" class="contract-card selected" data-contract="surveyor"><b>SURVEYOR</b><span>The full chart, flown clean. Balanced pay, standard tanks.</span><span class="contract-stats">FUEL 100 · STREAK +25% · STEADY</span></button>
-   <button type="button" class="contract-card" data-contract="streak"><b>STREAK RUNNER</b><span>Never dock. Streaks pay +40% a link; a no-dock finish boosts your grade.</span><span class="contract-stats">FUEL 92 · STREAK +40% · NO-DOCK BONUS</span></button>
-   <button type="button" class="contract-card" data-contract="deep"><b>DEEP REACH</b><span>Outer Dark pays double data. Thinner tanks — wind and gravity carry you.</span><span class="contract-stats">FUEL 84 · OUTER ×2 DATA · RISKY</span></button>
-  </div>
-  <div class="goal-box">
-   <div><strong>ROUTE IS THE GAME</strong> The objective card prices every leg in fuel and time, and the white tick on your fuel gauge is what flying home costs. Ice shards refuel you; Port Meridian refills and repairs — but docking resets your survey streak, and streaks multiply data.</div>
-   <div><strong>THE DRIFT PAYS FOR DISTANCE</strong> Finish the Inner Shoals, Middle Verge and Outer Dark for sector bonuses and honours. Radiation nebulae chew the hull; asteroids hit hard; salvage beacons and the comet reward a detour.</div>
-  </div>
-  <div class="controls-grid">
-   <div><span class="key">W A S D</span> thrust (ship drifts)</div>
-   <div><span class="key">Shift</span> boost</div>
-   <div><span class="key">Space</span> long-range scan</div>
-   <div><span class="key">E</span> survey / dock</div>
-   <div><span class="key">Click</span> set course (autopilot)</div>
-   <div><span class="key">Wheel</span> zoom · <span class="key">M</span> star chart</div>
-   <div><span class="key">P</span> pause · <span class="key">R</span> restart</div>
-   <div><span class="key">1 2 3</span> pick contract · <span class="key">0</span> mute</div>
-  </div>
-  <p class="tiny">Press <span class="key">Enter</span> to launch · keyboard + mouse, or touch (drag to thrust, tap for autopilot) · works fully offline · every discovery is logged on your chart · S-rank and 15 honours await a clean flight</p>
- </div>
 </div>
-<div id="end" class="overlay hidden">
- <div class="panel end-panel">
-  <div class="kicker" id="end-kicker">SURVEY COMPLETE</div>
-  <div id="end-grade-row">
-   <div id="end-grade">S</div>
-   <div id="end-grade-side">
-    <h1 id="end-title">The Drift is charted</h1>
-    <div id="end-rank">Master Cartographer</div>
-    <div id="end-score-line">FINAL SCORE <span id="end-score-count">0</span></div>
-   </div>
-  </div>
-  <p id="end-text">—</p>
-  <div id="end-cause" class="hidden"></div>
-  <div id="end-stats"></div>
-  <div id="end-breakdown-title">SCORE — HOW IT WAS EARNED</div>
-  <div id="end-breakdown"></div>
-  <div id="end-achievements"></div>
-  <div id="end-route-title">YOUR ROUTE — IN SURVEY ORDER</div>
-  <div id="end-route"></div>
-  <div id="end-log-title">FINAL DISCOVERY LOG</div>
-  <div id="end-log"></div>
-  <button id="again" type="button">Fly a new survey (R)</button>
- </div>
-</div>
-<div id="stamp" class="hidden" role="status"><div id="stamp-big">SECTOR COMPLETE</div><div id="stamp-sub">Inner Shoals charted · +150</div></div>
-<div id="milestone" class="hidden" role="status"></div>
-<div id="paused" class="overlay hidden">
- <div class="panel small-panel">
-  <h2>PAUSED</h2>
-  <p>Press P to resume · R to restart</p>
- </div>
-</div>
-<p id="status" role="status" aria-live="polite"></p>
-<script type="module" src="./src/main.js"></script>
+
+<div id="pause-veil" class="hidden">PAUSED — press P to resume</div>
+
+<script type="module" src="src/main.js"></script>
 </body>
 </html>

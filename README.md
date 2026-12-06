@@ -4,23 +4,20 @@
 [![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/Francis-G-Liu/space-exploration-game/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 [![reward](https://make.fun/badge/best-space-exploration-game-20261204-1200/Francis-G-Liu/space-exploration-game/reward.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 
-Starlight Cartographer is a space exploration game: pilot a lone survey ship across the uncharted Aurelian Drift, scan for planets and sites, survey all 13 of them across three colour-coded sectors, and bring the chart home before your fuel runs dry. The seventh survey opens on a five-second brief — a huge title, the goal in one line ("survey all 13 lost worlds and bring the chart home"), a pulsing LAUNCH button, and three control cards (fly, survey, survive) — over a live attract flight between Port Meridian and your first planet. Launch pre-plots the autopilot course to the first ring, so the first discovery lands inside a minute: brake, press E, and the first chart pays +20 fuel with a celebration burst and a quest toast. From there the objective card prices every leg in distance, ETA, fuel and payout chips and explains why it matters, while a white tick on the fuel gauge shows exactly what flying home costs — so every route is a decision. Ride solar-wind lanes for a free push, slingshot around gravity giants, detour for salvage beacons and the comet, and chain surveys into a data-multiplying streak — docking for safety resets it. The late game stirs: at 5/13 a solar flare surges every lane ×1.6 for 35 seconds, at 9/13 a comet shower rains ice on the Outer Dark, at 11/13 a derelict signal marks salvage caches, and the final approach wagers +200 on finishing without docking; surveying the Outer Dark on thin tanks pays a ×1.5 nerve bonus. Five sites grant boons (ark plating, a deep-scan tune-up, aurora sails, the Chart Key, the Starlight Drive); finishing a sector slams a SECTOR COMPLETE stamp onto the screen, surveys land with shockwave rings and hanging golden motes, and three chart contracts — Surveyor, Streak Runner, Deep Reach — change how the same Drift flies. Five parallax star layers, a galactic band, shooting stars, atmosphere-rimmed planets with terminators and a banking ship carry the flight; the end ceremony stamps the S–E grade seal in, counts the score up, shows how every point was earned, awards up to 15 honours, and on a loss names exactly what ended the survey and what to do differently next time. Touch pilots get a drag-stick, tap-to-course, pinch zoom and thumb buttons.
+Starlight Cartographer — The Eighth Survey is a space exploration game: pilot a lone survey ship across the uncharted Aurelian Drift, survey all 15 lost worlds across three colour-coded sectors, and bring the chart home before your fuel runs dry. The start screen teaches the whole game in ten seconds — one-line goal, three control cards (fly / survey / survive), and a first-minute timeline — over a live attract flight. Launch pre-plots your course to the first gold ring and a banner names the target and its distance, so the first discovery lands inside a minute. Every quest is priced before you fly it: the objective card shows distance, ETA, fuel cost and payout, and a gold tick on the fuel gauge marks exactly what flying home costs — so every route is a decision. Survey fast to build a ×5 chain multiplier, but docking for safety resets it. The Drift fights back with random events: solar-wind gusts shove your ship, signal interference halves your survey range, and drifting pods reward a detour with fuel. Five parallax star layers, a galactic band, nebulae, atmosphere-rimmed planets with terminators, a banking ship with a flickering flame, survey shockwaves and screen-shake discoveries carry the flight. The settlement ceremony stamps your S–E grade seal, counts the score up, and breaks it down line by line — survey data, chain bonus, sector bonuses, event bonuses, fuel reserve and time — with honours and a named cause if the Drift kept you. Touch pilots get a drag-stick and thumb buttons; the layout holds down to 390px.
 
 ## What's in the flight
 
-- **13 surveyable sites, 3 sectors** — Inner Shoals (+150), Middle Verge (+300), Outer Dark (+500); each survey triangulates the next hidden contact
-- **Five-second brief** — goal in one line, pulsing LAUNCH, fly/survey/survive control cards, live attract flight behind the hero; full manual (sector previews, gauge cards, first-minute timeline) below
-- **First-minute achievement** — autopilot pre-plotted to the first ring, +20 fuel first-chart bonus, celebration bursts, quest toasts with rewards
-- **Priced routes** — objective card with distance / ETA / fuel / payout chips and a reserve verdict; forecast line on the map; home-cost tick on the fuel gauge; star chart with fuel-range circle, priced next leg, boon stars and sector checkmarks
-- **Late-game events** — solar flare lane surge (5/13), comet shower (9/13), derelict signal caches (11/13), final-approach clean-finish wager +200 (12/13), Outer Dark nerve bonus ×1.5 on low fuel
-- **High moments** — sector-complete stamp, quest toasts, chart milestones, discovery cards with boons and nerve banners, survey shockwaves, arrival rings, streak banner
-- **Flight model** — thrust & drift with visible banking, boost with speed lines and a blue core flame, solar-wind lanes, gravity slingshots, autopilot courses, brake-zone readouts, low-fuel home beam, zoomable camera
-- **Look** — five star layers, galactic band, shooting stars, atmosphere rims and terminators on every planet, sector halos, minimap with fuel-range ellipse
-- **Hazards & detours** — radiation nebulae, asteroid fields, ice shards, salvage beacons, the comet
-- **Three contracts** — Surveyor, Streak Runner (no-dock bonus), Deep Reach (double outer data)
-- **End ceremony** — grade seal stamps in, score counts up, breakdown including nerve and clean-finish lines, 15 honours, route recap, and a named cause + tip on a loss
-- **Touch flight** — drag-stick thrust, tap-to-course, pinch zoom, SCAN / SURVEY / BOOST / CHART thumb buttons
-- **Fully offline** — static files, procedural canvas art and WebAudio sound, zero network requests; narrow-screen layout down to 390px
+- **15 surveyable sites, 3 sectors** — Inner Shoals (+150), Middle Verge (+300), Outer Dark (+500); finishing a sector pays a bonus and slams a stamp on screen
+- **Ten-second brief** — goal in one line, pulsing LAUNCH, fly/survey/survive control cards, first-minute timeline, live attract flight behind
+- **Priced quests** — objective card with distance / ETA / fuel / payout chips; gold home tick on the fuel gauge; star chart (M) with fuel-range circle and priced next leg
+- **Chain surveying** — surveys inside 30 seconds multiply up to ×5; docking resets the chain, so safety has a price
+- **Random events** — solar wind, drifting pods, signal interference; surviving them pays
+- **Flight model** — thrust & drift with visible banking, boost with speed lines, autopilot courses, brake, zoomable camera, low-fuel vignette warning
+- **Look & feel** — five star layers, galactic band, shooting stars, nebulae, terminator planets, survey rings, particle bursts, floating scores, screen shake, WebAudio synth
+- **Settlement** — grade seal, animated total, six-line score breakdown, honours, route recap, named cause + tip on a loss
+- **Touch flight** — drag-stick thrust, tap-to-course, SURVEY / BOOST / BRAKE / CHART thumb buttons
+- **Fully offline** — static files, procedural canvas art, zero network requests; narrow-screen layout down to 390px
 
 ## Run it
 
@@ -28,7 +25,7 @@ Starlight Cartographer is a space exploration game: pilot a lone survey ship acr
 python3 -m http.server 8080 --directory game
 ```
 
-Then open http://localhost:8080 in desktop Chrome. Controls: WASD thrust, Shift boost, Space scan, E survey/dock, click to set a course, M for the star chart, 1/2/3 to pick a contract, P pause, R restart. On touch screens: drag the left side to thrust, tap to set a course, pinch to zoom, and use the SCAN / SURVEY / BOOST / CHART buttons. The game runs fully offline with no build step.
+Then open http://localhost:8080 in desktop Chrome. Controls: WASD thrust, Shift boost, Space brake, E survey/dock, click to plot a course, M star chart, P pause, R restart. On touch screens: drag the stick to thrust, tap the sky to plot a course, and use the SURVEY / BOOST / BRAKE / CHART buttons. The game runs fully offline with no build step.
 
 ---
 
