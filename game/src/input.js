@@ -1,61 +1,57 @@
-// Keyboard, mouse and touch input, normalised to one input object the
-// flight physics reads. Chart clicks are reported in chart coordinates.
+// Keyboard, mouse and touch input. Chart: click/Tab/Enter/S. Flight: W/A/D + hold.
 
-export function createInput(canvas) {
-  const input = {
-    left: false, right: false, thrust: false,
-    pointerThrust: false, pointerX: 0, pointerY: 0,
-    onChartPick: null,
-  };
+export const input = { thrust: false, left: false, right: false, pulse: false };
+
+export function bindInput(canvas, handlers) {
   const keys = new Set();
-
-  window.addEventListener('keydown', (e) => {
-    keys.add(e.key.toLowerCase());
-    syncKeys();
-    if (['arrowup', 'arrowleft', 'arrowright', ' '].includes(e.key.toLowerCase())) e.preventDefault();
+  const sync = () => {
+    input.thrust = keys.has("KeyW") || keys.has("ArrowUp") || touch.thrust;
+    input.left = keys.has("KeyA") || keys.has("ArrowLeft") || touch.left;
+    input.right = keys.has("KeyD") || keys.has("ArrowRight") || touch.right;
+  };
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Tab") { e.preventDefault(); handlers.cycle(e.shiftKey ? -1 : 1); return; }
+    if (e.code === "Space") { e.preventDefault(); if (!e.repeat) handlers.pulse(); return; }
+    if (e.code === "Enter") { handlers.confirm(); return; }
+    if (e.code === "KeyS") { handlers.scanKey(); return; }
+    keys.add(e.code); sync();
   });
-  window.addEventListener('keyup', (e) => {
-    keys.delete(e.key.toLowerCase());
-    syncKeys();
+  window.addEventListener("keyup", (e) => { keys.delete(e.code); sync(); });
+
+  const toCanvas = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * canvas.width, y: ((e.clientY - r.top) / r.height) * canvas.height };
+  };
+  let downAt = 0;
+  canvas.addEventListener("pointerdown", (e) => {
+    downAt = performance.now();
+    touch.pointerThrust = true; sync();
+    handlers.pointerDown(toCanvas(e));
   });
-
-  function syncKeys() {
-    input.left = keys.has('a') || keys.has('arrowleft');
-    input.right = keys.has('d') || keys.has('arrowright');
-    input.thrust = keys.has('w') || keys.has('arrowup') || keys.has(' ');
-  }
-
-  function toChartCoords(e) {
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: ((e.clientX - rect.left) / rect.width) * 1280,
-      y: ((e.clientY - rect.top) / rect.height) * 720,
-    };
-  }
-
-  canvas.addEventListener('pointermove', (e) => {
-    const p = toChartCoords(e);
-    input.pointerX = p.x; input.pointerY = p.y;
+  canvas.addEventListener("pointerup", (e) => {
+    touch.pointerThrust = false; sync();
+    if (performance.now() - downAt < 260) handlers.tap(toCanvas(e));
   });
-  canvas.addEventListener('pointerdown', (e) => {
-    const p = toChartCoords(e);
-    input.pointerX = p.x; input.pointerY = p.y;
-    input.pointerThrust = true;
-    if (input.onChartPick) input.onChartPick(p.x, p.y);
-  });
-  window.addEventListener('pointerup', () => { input.pointerThrust = false; });
+  canvas.addEventListener("pointerleave", () => { touch.pointerThrust = false; sync(); });
 
-  bindHoldButton('touch-left', (down) => { input.left = down; });
-  bindHoldButton('touch-right', (down) => { input.right = down; });
-  bindHoldButton('touch-thrust', (down) => { input.thrust = down; });
-
-  return input;
-}
-
-function bindHoldButton(id, set) {
-  const btn = document.getElementById(id);
-  if (!btn) return;
-  btn.addEventListener('pointerdown', (e) => { e.preventDefault(); set(true); });
-  btn.addEventListener('pointerup', () => set(false));
-  btn.addEventListener('pointerleave', () => set(false));
+  const touch = { thrust: false, left: false, right: false, pointerThrust: false };
+  const hold = (id, prop) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const on = (e) => { e.preventDefault(); touch[prop] = true; sync(); };
+    const off = (e) => { e.preventDefault(); touch[prop] = false; sync(); };
+    el.addEventListener("pointerdown", on);
+    el.addEventListener("pointerup", off);
+    el.addEventListener("pointerleave", off);
+    el.addEventListener("pointercancel", off);
+  };
+  hold("tp-thrust", "thrust");
+  hold("tp-left", "left");
+  hold("tp-right", "right");
+  const act = document.getElementById("tp-action");
+  if (act) act.addEventListener("click", () => handlers.pulse());
+  // Pointer hold on the canvas also thrusts during flight.
+  const origSync = sync;
+  setInterval(() => { input.thrust = input.thrust || touch.pointerThrust; }, 50);
+  return { sync: origSync };
 }

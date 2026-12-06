@@ -1,51 +1,55 @@
-// The five-step expedition charter. Each step gates the next stretch of
-// the Reach, so a discovery always changes what the next move can be.
+// The six-step charter: each step names its goal, its reward, and how it completes.
 
-export const MISSION_CHAIN = [
-  { id: 'survey-inner', title: '1 · Survey the Inner Reach',
-    detail: 'Survey any 3 Inner Reach sites.',
-    test: (s) => [...s.surveyed].filter((id) => INNER_IDS.includes(id)).length >= 3 },
-  { id: 'fragment', title: '2 · Recover the chart fragment',
-    detail: 'Survey Glassfall and take its beacon.',
-    test: (s) => Boolean(s.flags['chart-fragment']) },
-  { id: 'cross-belt', title: '3 · Cross the Shatter Belt',
-    detail: 'Survey any 2 Shatter Belt sites.',
-    test: (s) => [...s.surveyed].filter((id) => BELT_IDS.includes(id)).length >= 2 },
-  { id: 'silence', title: '4 · Silence the Listening Deep',
-    detail: 'Survey The Listening Deep anomaly.',
-    test: (s) => Boolean(s.flags.silence) },
-  { id: 'heart', title: '5 · Chart the Ashen Heart',
-    detail: 'Reach and survey the uncharted world.',
-    test: (s) => Boolean(s.flags.heart) },
+export const MISSIONS = [
+  {
+    id: "m1", title: "Chart the Shoals", goal: "Survey 3 Haven Shoals sites",
+    reward: { credits: 30 }, rewardText: "+30 credits from the harbour guild",
+    progress: (s) => countSurveyed(s, 0), need: 3,
+  },
+  {
+    id: "m2", title: "Ring the Widow's Bell", goal: "Board the Widow's Bell and take the drift key",
+    reward: { probes: 2 }, rewardText: "+2 probes, and the Hollow Drift opens",
+    progress: (s) => (s.keys.driftKey ? 1 : 0), need: 1,
+  },
+  {
+    id: "m3", title: "Work the Verge", goal: "Survey 2 Ember Verge sites",
+    reward: { fuel: 20 }, rewardText: "+20 fuel from Emberport's factor",
+    progress: (s) => countSurveyed(s, 1), need: 2,
+  },
+  {
+    id: "m4", title: "Hear the Choir", goal: "Win the anomaly scan at Choir Static",
+    reward: { credits: 50 }, rewardText: "+50 credits, and the Crown of Cinders opens",
+    progress: (s) => (s.keys.cinderCipher ? 1 : 0), need: 1,
+  },
+  {
+    id: "m5", title: "Ride the Drift", goal: "Survey 2 Hollow Drift sites",
+    reward: { hull: 20 }, rewardText: "+20 hull — the gyre wreckers owe us a favour",
+    progress: (s) => countSurveyed(s, 2), need: 2,
+  },
+  {
+    id: "m6", title: "Chart the First Ember", goal: "Reach and survey the First Ember",
+    reward: { credits: 120 }, rewardText: "+120 credits and the charter complete",
+    progress: (s) => (s.surveyed.ember ? 1 : 0), need: 1,
+  },
 ];
 
-const INNER_IDS = ['cinder', 'vesper', 'mothlight', 'hollow', 'glassfall', 'pale-anvil'];
-const BELT_IDS = ['sable', 'orchard', 'widow', 'ember', 'threnody', 'rest'];
-
-/** Returns the newly completed mission, or null. Mutates state.flags. */
-export function advanceMissions(state) {
-  state.flags.missionsDone = state.flags.missionsDone ?? [];
-  for (const mission of MISSION_CHAIN) {
-    if (state.flags.missionsDone.includes(mission.id)) continue;
-    if (mission.test(state)) {
-      state.flags.missionsDone.push(mission.id);
-      return mission;
-    }
-    return null; // chain order: later steps wait for the active one
+function countSurveyed(state, sector) {
+  let n = 0;
+  for (const id of Object.keys(state.surveyed)) {
+    if (state.surveyed[id] && state.siteSector[id] === sector) n += 1;
   }
-  return null;
-}
-
-export function activeMission(state) {
-  const done = state.flags.missionsDone ?? [];
-  return MISSION_CHAIN.find((m) => !done.includes(m.id)) ?? null;
+  return n;
 }
 
 export function missionStates(state) {
-  const done = state.flags.missionsDone ?? [];
-  const active = activeMission(state);
-  return MISSION_CHAIN.map((m) => ({
-    ...m,
-    status: done.includes(m.id) ? 'done' : (active && m.id === active.id ? 'active' : 'todo'),
-  }));
+  return MISSIONS.map((m) => {
+    const got = m.progress(state);
+    return { ...m, got, done: got >= m.need, active: false };
+  });
+}
+
+export function activeMission(state) {
+  const states = missionStates(state);
+  const idx = states.findIndex((m) => !m.done);
+  return idx === -1 ? null : { ...states[idx], index: idx };
 }

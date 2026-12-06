@@ -1,260 +1,281 @@
-// VOIDFARER boot and expedition flow: chart planning, plotted jumps,
-// thrust-and-drift flight, scans, surveys, events and the debrief.
-// The canvas draws the world; hud.js draws the expedition around it.
+// STARHOLLOW — main flow: chart planning, flight, survey, charter and endings.
 
-import { createRunState, pushLog, clampResources, isStranded, MAX_SOL } from './state.js';
-import { siteById, jumpFuelCost, sectorUnlocked } from './sites.js';
-import { drawChart, pickSiteAt } from './chart.js';
-import { startFlight, updateFlight, drawFlight } from './flight.js';
-import { scanSite, surveySite, useDepot } from './survey.js';
-import { rollEvent, applyEventChoice } from './events.js';
-import { createInput } from './input.js';
-import { makeStarfield, drawStarfield, drawNebula, drawScanRing } from './render.js';
-import { playScanPing, playDiscovery, playAlarm, playClick, setThrustHum } from './audio.js';
-import { stageShot } from './shots.js';
-import * as hud from './hud.js';
+import { SITES, siteById, sectorUnlocked, jumpCost, jumpSols } from "./sites.js";
+import { MISSIONS, activeMission } from "./missions.js";
+import { rollEvent } from "./events.js";
+import { newRun, rng, applyDelta, addLog, checkEnding, finalScore, surveyedCount } from "./state.js";
+import { makeStarfield } from "./render.js";
+import { drawChart, pickSite } from "./chart.js";
+import { startFlight, stepFlight, drawFlight } from "./flight.js";
+import { canScan, doScan, doSurvey, newAnomalyScan, stepAnomaly, pulseAnomaly, drawAnomaly, depotTrade } from "./survey.js";
+import { renderResources, renderMissions, renderLog, renderSiteCard, renderActions, showBanner, showModal, hideModal } from "./hud.js";
+import { bindInput, input } from "./input.js";
+import { sfx } from "./audio.js";
+import { stageShot } from "./shots.js";
 
-const canvas = document.getElementById('view');
-const ctx = canvas.getContext('2d');
-const params = new URLSearchParams(location.search);
-const seed = Number(params.get('seed') ?? 20261204);
-const rng = mulberry32(seed);
-const stars = makeStarfield(240, rng);
-
-let state = createRunState(seed);
-let scanAnim = null; // { site, t }
-let lastTime = performance.now();
-
-const input = createInput(canvas);
-input.onChartPick = (x, y) => {
-  if (state.mode !== 'chart') return;
-  const site = pickSiteAt(x, y);
-  if (site) selectSite(site);
-};
-
-// Keyboard chart navigation: Tab cycles sites, Enter plots/launches.
-window.addEventListener('keydown', (e) => {
-  if (state.mode !== 'chart') return;
-  if (e.key === 'Tab') {
-    e.preventDefault();
-    const ids = ['cinder', 'vesper', 'mothlight', 'hollow', 'glassfall', 'pale-anvil',
-      'sable', 'orchard', 'widow', 'ember', 'threnody', 'rest',
-      'teeth', 'comet', 'wager', 'listening', 'heart'];
-    const next = ids[(ids.indexOf(state.selectedId) + 1) % ids.length];
-    selectSite(siteById(next));
-  } else if (e.key === 'Enter' && state.selectedId !== state.hereId) {
-    siteHandlers.onPlot(siteById(state.selectedId));
-  }
-});
-
-function mulberry32(a) {
-  return function () {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const stars = makeStarfield();
+let state = newRun(20261204);
+let flight = null;
+let anomaly = null;
+let lastTs = 0;
+let chartShipAngle = -Math.PI / 2;
 
 function refresh() {
-  hud.renderHud(state);
+  renderResources(state);
+  renderMissions(state);
+  renderSiteCard(state);
+  renderActions(state, handlers);
+  renderLog(state);
 }
 
-function selectSite(site) {
-  state.selectedId = site.id;
-  playClick();
-  hud.showSiteCard(state, site, siteHandlers);
-  refresh();
-}
-
-const siteHandlers = {
-  onPlot(site) {
-    if (state.plottedId === site.id) {
-      launchJump(site);
-      return;
+function claimMissions() {
+  for (const m of MISSIONS) {
+    if (!state.missionsClaimed[m.id] && m.progress(state) >= m.need) {
+      state.missionsClaimed[m.id] = true;
+      applyDelta(state, m.reward);
+      addLog(state, `<b>Charter step complete — ${m.title}.</b> Reward: ${m.rewardText}.`, "find");
+      showBanner(`✦ ${m.title} complete`);
+      sfx.mission();
     }
-    state.plottedId = site.id;
-    const from = siteById(state.hereId);
-    pushLog(state, `Course plotted: ${from.name} → ${site.name} (${jumpFuelCost(from, site, Boolean(state.flags.engine))} fuel).`, '');
-    hud.showSiteCard(state, site, siteHandlers);
-    refresh();
-  },
-  onScan(site) {
-    if (scanAnim) return;
-    scanAnim = { site, t: 0 };
-    playScanPing();
-  },
-  onSurvey(site) {
-    if (site.type === 'station') {
-      useDepot(state, site);
-      if (!state.surveyed.has(site.id)) surveySite(state, site);
-      playDiscovery();
-    } else {
-      const result = surveySite(state, site);
-      if (result.ok) {
-        playDiscovery();
-        hud.announce(result.find);
-      } else {
-        pushLog(state, result.reason, 'warn');
-      }
-    }
-    hud.showSiteCard(state, site, siteHandlers);
-    refresh();
-    checkRunEnd();
-  },
-};
-
-function launchJump(target) {
-  const from = siteById(state.hereId);
-  const cost = jumpFuelCost(from, target, Boolean(state.flags.engine));
-  if (cost > state.fuel) {
-    pushLog(state, `Not enough fuel for ${target.name}: needs ${cost}, have ${state.fuel}.`, 'warn');
-    refresh();
-    return;
   }
-  if (!sectorUnlocked(target.sector, state.flags)) {
-    pushLog(state, `${target.name} is in a locked sector.`, 'warn');
-    refresh();
-    return;
-  }
-  state.fuel -= cost;
-  state.sol += 1;
-  state.plottedId = null;
-  clampResources(state);
-  pushLog(state, `Jumped ${from.name} → ${target.name} (−${cost} fuel, sol ${state.sol}).`, '');
-  hud.hideSiteCard();
-  hud.hideBriefing();
-  startFlight(state, target, rng);
-  hud.showFlightBanner(target.name);
-  refresh();
 }
 
-function arriveAtTarget() {
-  const target = siteById(state.flight.targetId);
-  state.hereId = target.id;
-  state.visited.add(target.id);
-  state.selectedId = target.id;
-  state.flight = null;
-  state.mode = 'chart';
-  setThrustHum(false);
-  hud.hideFlightBanner();
-  pushLog(state, `Arrived at ${target.name}.`, '');
-  hud.showSiteCard(state, target, siteHandlers);
-  refresh();
-  if (checkRunEnd()) return;
-  const event = rollEvent(rng);
-  if (event) {
-    state.mode = 'event';
-    state.pendingEvent = event;
-    playAlarm();
-    hud.showEvent(state, event, (choiceIndex) => {
-      applyEventChoice(state, event, choiceIndex);
-      state.mode = 'chart';
-      state.pendingEvent = null;
-      hud.showSiteCard(state, target, siteHandlers);
+function endIfNeeded() {
+  const ending = checkEnding(state);
+  if (ending && !state.over) {
+    state.over = true;
+    state.ending = ending;
+    state.phase = "over";
+    sfx.setThrust(false);
+    const score = finalScore(state);
+    const finds = state.log.filter((e) => e.kind === "find").slice(0, 4)
+      .map((e) => `<li>${e.text}</li>`).join("");
+    showModal(`
+      <h2>${ending.title}</h2>
+      <p>${ending.text}</p>
+      <p class="score">${score} pts</p>
+      <p>${surveyedCount(state)}/21 sites charted · ${Object.keys(state.missionsClaimed).length}/6 charter steps · ${state.soldSamples} samples sold · ${state.sols} sols to spare</p>
+      <ul style="font-size:13px;line-height:1.6">${finds}</ul>
+      <div class="choices"><button id="again">▶ New expedition</button></div>`);
+    document.getElementById("again").addEventListener("click", () => {
+      hideModal();
+      state = newRun((Date.now() % 100000) + 7);
+      flight = null; anomaly = null;
+      brief();
       refresh();
-      checkRunEnd();
     });
   }
 }
 
-function checkRunEnd() {
-  if (state.mode === 'debrief') return true;
-  let outcome = null;
-  if (state.flags.heart) outcome = 'win';
-  else if (state.hull <= 0) outcome = 'hull';
-  else if (isStranded(state)) outcome = 'stranded';
-  else if (state.sol > MAX_SOL) outcome = 'time';
-  if (!outcome) return false;
-  state.outcome = outcome;
-  state.mode = 'debrief';
-  setThrustHum(false);
-  hud.hideFlightBanner();
-  hud.hideSiteCard();
-  hud.hideBriefing();
-  hud.showDebrief(state, restartRun);
-  refresh();
-  return true;
+function brief() {
+  addLog(state, `<b>Charter accepted.</b> Chart the Starhollow reach in 45 sols: survey the Shoals, ring the Widow's Bell for the drift key, hear Choir Static for the cinder cipher, and chart the First Ember. Fuel is range — sell samples further out for better prices.`);
+  showModal(`
+    <h2>✦ STARHOLLOW</h2>
+    <p>You command the <b>Kestrel of Hours</b>, a charting ship with 45 sols, thin tanks and a six-step charter. The reach holds <b>21 sites across 4 sectors</b> — but the Hollow Drift and the Crown of Cinders are locked behind keys you must earn.</p>
+    <p><b>Chart:</b> click a site to plot a route (the amber ring is your fuel range). <b>Scan</b> spends a probe to reveal yield and hazard. <b>Launch</b> flies the route — thrust with <b>W</b>, turn with <b>A/D</b>, drift is real, rocks are rude, and the solar wind pushes sideways.</p>
+    <p><b>Survey</b> sites to haul samples, fuel and keys. Samples sell for more the further out you carry them. Anomalies demand a timing scan: pulse when the ring crosses the band.</p>
+    <div class="choices"><button id="begin">▶ Begin the expedition</button></div>`);
+  document.getElementById("begin").addEventListener("click", hideModal);
 }
 
-function restartRun() {
-  state = createRunState(seed + Math.floor(rng() * 100000));
-  scanAnim = null;
-  hud.hideDebrief();
-  pushLog(state, 'Charter signed at Cinder Anchorage. The Reach is open.', 'mission');
-  hud.showBriefing(state, beginExpedition);
-  refresh();
-}
-
-function beginExpedition() {
-  state.mode = 'chart';
-  hud.hideBriefing();
-  pushLog(state, 'Expedition launched. First charter step: survey 3 Inner Reach sites.', 'mission');
-  selectSite(siteById('vesper'));
-  refresh();
-}
-
-function frame(now) {
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
-  lastTime = now;
-  const time = now / 1000;
-
-  ctx.fillStyle = '#04070f';
-  ctx.fillRect(0, 0, 1280, 720);
-  drawNebula(ctx, time);
-
-  if (state.mode === 'flight' && state.flight) {
-    const result = updateFlight(state, input, dt);
-    setThrustHum(state.flight.ship.thrust > 0.1);
-    if (result === 'hit') {
-      state.hull -= 9;
-      clampResources(state);
-      playAlarm();
-      pushLog(state, 'Rock strike! Hull −9. Momentum is not your friend today.', 'warn');
-      refresh();
-      if (checkRunEnd()) { /* debrief shown */ }
-    } else if (result === 'arrived') {
-      arriveAtTarget();
+const handlers = {
+  launch() {
+    if (state.phase !== "chart" || state.over) return;
+    const from = siteById(state.at);
+    const to = siteById(state.selected);
+    if (to.id === from.id || !sectorUnlocked(state, to.sector)) return;
+    const cost = jumpCost(from, to, state);
+    if (cost > state.fuel) { showBanner("Not enough fuel for that jump"); sfx.alarm(); return; }
+    state.fuel -= cost;
+    state.sols -= jumpSols(from, to);
+    flight = startFlight(state, from, to);
+    state.phase = "flight";
+    sfx.launch();
+    showBanner(`Jump plotted → ${to.name} (−${cost} fuel)`);
+    refresh();
+  },
+  scan() {
+    const site = siteById(state.selected);
+    if (!canScan(state, site)) { showBanner(state.probes <= 0 ? "No probes left" : "Cannot scan that site"); return; }
+    doScan(state, site);
+    sfx.scan();
+    showBanner(`Scan complete — ${site.name}`);
+    refresh();
+  },
+  survey() {
+    const site = siteById(state.at);
+    if (state.surveyed[site.id]) return;
+    doSurvey(state, site);
+    sfx.discover();
+    showBanner(`✦ Discovery — ${site.name}`);
+    claimMissions();
+    refresh();
+    endIfNeeded();
+  },
+  anomaly() {
+    const site = siteById(state.at);
+    if (site.kind !== "anomaly" || state.surveyed[site.id]) return;
+    if (state.probes <= 0) { showBanner("The anomaly scan needs a probe"); return; }
+    state.probes -= 1;
+    anomaly = newAnomalyScan(site);
+    state.phase = "anomaly";
+    sfx.scan();
+    refresh();
+  },
+  trade(action) {
+    const site = siteById(state.at);
+    const r = depotTrade(state, site, action);
+    if (r != null) { sfx.trade(); showBanner(action === "sell" ? `Sold for ${r} credits` : "Trade complete"); }
+    refresh();
+  },
+  cycle(dir) {
+    if (state.phase !== "chart") return;
+    const idx = SITES.findIndex((s) => s.id === state.selected);
+    state.selected = SITES[(idx + dir + SITES.length) % SITES.length].id;
+    refresh();
+  },
+  confirm() {
+    if (state.phase === "chart") {
+      const site = siteById(state.selected);
+      if (site.id === state.at) handlers.survey();
+      else handlers.launch();
     }
-    if (state.flight) drawFlight(ctx, state, stars, time);
+  },
+  scanKey() { if (state.phase === "chart") handlers.scan(); },
+  pulse() {
+    if (state.phase === "anomaly" && anomaly) {
+      const r = pulseAnomaly(anomaly);
+      sfx.pulse(r === "hit");
+      if (anomaly.done) finishAnomaly();
+    }
+  },
+  pointerDown() {},
+  tap(p) {
+    if (state.phase === "anomaly") { handlers.pulse(); return; }
+    if (state.phase !== "chart") return;
+    const site = pickSite(canvas, state, p.x, p.y);
+    if (site) { state.selected = site.id; refresh(); }
+  },
+};
+
+function finishAnomaly() {
+  if (!anomaly) return;
+  const site = anomaly.site;
+  const won = anomaly.won;
+  anomaly = null;
+  state.phase = "chart";
+  if (won) {
+    doSurvey(state, site, 2);
+    sfx.discover();
+    showBanner(`✦ Anomaly resolved — ${site.name}`);
+    claimMissions();
   } else {
-    drawStarfield(ctx, stars, time);
-    drawChart(ctx, state, time);
+    addLog(state, `<b>The signal slips away.</b> ${site.name} keeps its secret for now. A probe is gone; the static is patient.`, "bad");
+    sfx.alarm();
+    showBanner("The signal slips away…");
   }
+  refresh();
+  endIfNeeded();
+}
 
-  if (scanAnim) {
-    scanAnim.t += dt / 1.1;
-    const site = scanAnim.site;
-    drawScanRing(ctx, site.x, site.y, 14 + scanAnim.t * 90, Math.max(0, 1 - scanAnim.t));
-    hud.showScanMeter(Math.min(1, scanAnim.t));
-    if (scanAnim.t >= 1) {
-      const result = scanSite(state, site);
-      if (!result.ok) pushLog(state, result.reason, 'warn');
-      scanAnim = null;
-      hud.showSiteCard(state, site, siteHandlers);
+function arrive() {
+  const to = flight.to;
+  const hits = flight.hits;
+  flight = null;
+  state.phase = "chart";
+  state.at = to.id;
+  state.selected = to.id;
+  sfx.setThrust(false);
+  sfx.arrive();
+  if (hits > 0) {
+    const dmg = hits * 4;
+    applyDelta(state, { hull: -dmg });
+    addLog(state, `<b>Arrival at ${to.name}</b> — ${hits} rock strike${hits > 1 ? "s" : ""} on the way in (−${dmg} hull).`, "bad");
+  } else {
+    addLog(state, `<b>Arrival at ${to.name}.</b> Clean approach, no strikes.`);
+  }
+  showBanner(`Arrived — ${to.name}`);
+  claimMissions();
+  refresh();
+  endIfNeeded();
+  if (!state.over) maybeEvent(to);
+}
+
+function maybeEvent(site) {
+  const ev = rollEvent(() => rng(state));
+  if (!ev) return;
+  showModal(`
+    <h2>${ev.title}</h2>
+    <p>${ev.text}</p>
+    <div class="choices">${ev.choices.map((c, i) => `<button data-i="${i}">${c.label}</button>`).join("")}</div>`);
+  for (const btn of document.querySelectorAll("#modal-card button")) {
+    btn.addEventListener("click", () => {
+      const c = ev.choices[Number(btn.dataset.i)];
+      applyDelta(state, c.apply);
+      if (c.upgrade) state.upgrades[c.upgrade] = true;
+      addLog(state, `<b>${ev.title}.</b> ${c.outcome}`);
+      hideModal();
+      claimMissions();
       refresh();
-    }
+      endIfNeeded();
+    });
   }
+}
 
+function frame(ts) {
   requestAnimationFrame(frame);
+  const dt = Math.min(0.05, lastTs ? (ts - lastTs) / 1000 : 0.016);
+  lastTs = ts;
+  const t = ts / 1000;
+  if (state.phase === "flight" && flight) {
+    const ev = stepFlight(flight, dt, input);
+    sfx.setThrust(!!input.thrust);
+    if (ev === "hit") { sfx.hit(); showBanner("⚠ Hull strike!", 900); }
+    if (ev === "arrived") arrive();
+    else if (ev === "overshot") {
+      flight = null; state.phase = "chart"; sfx.setThrust(false);
+      addLog(state, `<b>Overshot the arrival ring.</b> The Kestrel loops back, tanks lighter and pride dented (−6 fuel).`, "bad");
+      applyDelta(state, { fuel: -6 });
+      refresh(); endIfNeeded();
+    }
+    if (flight) drawFlight(ctx, state, flight, stars, t);
+  } else if (state.phase === "anomaly" && anomaly) {
+    stepAnomaly(anomaly, dt);
+    drawAnomaly(ctx, state, anomaly, t);
+    if (anomaly.done && !anomaly.finishing) {
+      anomaly.finishing = true;
+      setTimeout(finishAnomaly, 650);
+    }
+  } else {
+    drawChart(ctx, state, stars, t);
+  }
 }
 
-// ---- boot ----
-pushLog(state, 'Charter signed at Cinder Anchorage. The Reach is open.', 'mission');
-hud.showBriefing(state, beginExpedition);
+// Touch action button label follows the phase.
+setInterval(() => {
+  const b = document.getElementById("tp-action");
+  if (b) b.textContent = state.phase === "anomaly" ? "PULSE" : state.phase === "flight" ? "·" : "SCAN";
+}, 400);
+
+bindInput(canvas, handlers);
+const shot = new URLSearchParams(location.search).get("shot");
+if (shot) {
+  stageShot(shot, { get state() { return state; }, set state(v) { state = v; },
+    get flight() { return flight; }, set flight(v) { flight = v; },
+    get anomaly() { return anomaly; }, set anomaly(v) { anomaly = v; },
+    refresh, claimMissions, endIfNeeded });
+} else {
+  brief();
+}
 refresh();
-
-const shotName = params.get('shot');
-if (shotName) {
-  stageShot(shotName, state, rng, refresh);
-  // Hold the staged frame steady for the camera.
-  state.mode = shotName === 'flight' ? 'flight' : state.mode;
-}
-
 requestAnimationFrame(frame);
 
-// Test hooks: let the playtest drive the real flow.
-window.__voidfarer = {
+// Test hooks for the screenshot/verification harness.
+window.__starhollow = {
   get state() { return state; },
-  selectSite, launchJump, siteHandlers, beginExpedition,
+  get flight() { return flight; },
+  get anomaly() { return anomaly; },
+  handlers, siteById,
 };

@@ -1,86 +1,67 @@
-// Deterministic screenshot staging (?shot=cover|flight|scan|end).
-// Each scene builds a real mid-expedition state through the same survey
-// and flight code the player uses, then holds a rich frame: cover shows
-// the chart, ship, range ring, mission chain, resources and log at once.
+// Screenshot staging: deterministic mid-expedition states for the maker's shots.
+// Used only with ?shot=cover|flight|scan|end; normal play never touches this.
 
-import { siteById } from './sites.js';
-import { surveySite, scanSite } from './survey.js';
-import { startFlight } from './flight.js';
-import { pushLog } from './state.js';
-import * as hud from './hud.js';
+import { newRun, addLog } from "./state.js";
+import { siteById } from "./sites.js";
+import { startFlight } from "./flight.js";
+import { newAnomalyScan } from "./survey.js";
 
-export function stageShot(name, state, rng, refresh) {
-  if (name === 'cover') stageCover(state, refresh);
-  else if (name === 'flight') stageFlight(state, rng, refresh);
-  else if (name === 'scan') stageScan(state, refresh);
-  else if (name === 'end') stageEnd(state, refresh);
+function midRun() {
+  const s = newRun(20261204);
+  s.fuel = 64; s.hull = 82; s.probes = 3; s.samples = 7; s.credits = 96; s.morale = 4; s.sols = 31;
+  s.at = "vesper";
+  s.surveyed = { haven: true, vesper: true, tidepool: true, glassfall: true, cinderflats: true, solace: true };
+  s.scanned = { haven: true, vesper: true, tidepool: true, glassfall: true, cinderflats: true, solace: true, bell: true, emberport: true, moth: true };
+  s.missionsClaimed = { m1: true };
+  s.soldSamples = 6;
+  addLog(s, `<b>Charter step complete — Chart the Shoals.</b> Reward: +30 credits from the harbour guild.`, "find");
+  addLog(s, `<b>Discovery — Glassfall.</b> Glass rain sings on the hull. Between showers we gather four cases of fallen shards. <b>[+4 samples, +15 credits]</b>`, "find");
+  addLog(s, `<b>Scan — Widow's Bell.</b> Yield: 2 sample cases, 25 credits, the DRIFT KEY. Approach: dense rocks.`, "find");
+  addLog(s, `<b>Sold 6 sample cases</b> at Emberport for 84 credits (14/case in Ember Verge).`);
+  addLog(s, `<b>Arrival at Vesper Prime.</b> Clean approach, no strikes.`);
+  return s;
 }
 
-function stageCover(state, refresh) {
-  state.mode = 'chart';
-  state.sol = 9;
-  state.fuel = 38; state.hull = 84; state.probes = 4; state.credits = 164; state.samples = 3;
-  state.hereId = 'vesper';
-  state.selectedId = 'glassfall';
-  state.plottedId = 'glassfall';
-  for (const id of ['vesper', 'hollow', 'pale-anvil']) surveySite(state, siteById(id));
-  state.fuel = 38; state.hull = 84; state.samples = 3; state.credits = 164;
-  scanSite(state, siteById('glassfall'));
-  pushLog(state, 'Course plotted: Vesper Prime → Glassfall. The beacon is the charter.', 'mission');
-  hud.showBriefing(state, () => {});
-  hud.showSiteCard(state, siteById('glassfall'), noopHandlers);
-  refresh();
-}
-
-function stageFlight(state, rng, refresh) {
-  state.mode = 'chart';
-  state.sol = 12;
-  state.fuel = 57; state.hull = 76; state.probes = 4; state.credits = 164;
-  state.hereId = 'vesper';
-  for (const id of ['vesper', 'hollow', 'pale-anvil']) surveySite(state, siteById(id));
-  state.fuel = 57; state.hull = 76;
-  const target = siteById('glassfall');
-  startFlight(state, target, rng);
-  const ship = state.flight.ship;
-  ship.x = 430; ship.y = 300; ship.vx = 150; ship.vy = -34; ship.angle = -0.22; ship.thrust = 1;
-  for (let i = 0; i < 40; i++) state.flight.trail.push({ x: 430 - i * 6, y: 300 + i * 1.4 });
-  hud.showFlightBanner(target.name);
-  hud.hideBriefing();
-  hud.hideSiteCard();
-  refresh();
-}
-
-function stageScan(state, refresh) {
-  state.mode = 'chart';
-  state.sol = 14;
-  state.fuel = 49; state.hull = 71; state.probes = 3; state.credits = 188; state.samples = 5;
-  state.hereId = 'glassfall';
-  state.selectedId = 'glassfall';
-  for (const id of ['vesper', 'hollow', 'pale-anvil']) surveySite(state, siteById(id));
-  state.fuel = 49; state.hull = 71; state.samples = 5; state.credits = 188;
-  scanSite(state, siteById('glassfall'));
-  surveySite(state, siteById('glassfall'));
-  state.fuel = 49; state.hull = 71;
-  hud.hideBriefing();
-  hud.showSiteCard(state, siteById('glassfall'), noopHandlers);
-  hud.showScanMeter(1);
-  refresh();
-}
-
-function stageEnd(state, refresh) {
-  state.mode = 'debrief';
-  state.sol = 31;
-  state.fuel = 22; state.hull = 58; state.probes = 2; state.credits = 412; state.samples = 0;
-  state.hereId = 'heart';
-  for (const id of ['vesper', 'hollow', 'pale-anvil', 'glassfall', 'sable', 'orchard', 'ember', 'rest', 'teeth', 'comet', 'listening', 'heart']) {
-    surveySite(state, siteById(id));
+export function stageShot(name, api) {
+  if (name === "cover") {
+    const s = midRun();
+    s.selected = "bell";
+    api.state = s;
+    api.refresh();
+  } else if (name === "flight") {
+    const s = midRun();
+    s.phase = "flight";
+    const f = startFlight(s, siteById("vesper"), siteById("bell"));
+    f.x = f.lane - 400; f.y = 282; f.vx = 130; f.vy = -14; f.angle = -0.1; f.thrust = 1; f.hits = 1;
+    for (let i = 0; i < 22; i++) f.trail.push({ x: f.x - i * 7, y: f.y + i * 1.1, a: 0.5 - i * 0.018 });
+    api.state = s;
+    api.flight = f;
+    api.refresh();
+  } else if (name === "scan") {
+    const s = midRun();
+    s.keys.driftKey = true;
+    s.at = "choir"; s.selected = "choir";
+    s.surveyed.bell = true; s.scanned.choir = true;
+    s.missionsClaimed = { m1: true, m2: true, m3: true };
+    addLog(s, `<b>Discovery — Widow's Bell.</b> We board the Bell through a torn chapel. In the nav shrine: the drift key, still warm. <b>[+2 samples, +25 credits]</b>`, "find");
+    addLog(s, `<b>The Hollow Drift is open.</b> The drift key turns in a lock that is mostly metaphor, and entirely real.`, "find");
+    s.phase = "anomaly";
+    const a = newAnomalyScan(siteById("choir"));
+    a.hits = 2; a.ring = 0.7; a.speed = 0.9;
+    api.state = s;
+    api.anomaly = a;
+    api.refresh();
+  } else if (name === "end") {
+    const s = midRun();
+    s.keys.driftKey = true; s.keys.cinderCipher = true;
+    s.at = "ember"; s.selected = "ember";
+    s.surveyed = { haven: true, vesper: true, tidepool: true, glassfall: true, cinderflats: true, solace: true, bell: true, forge: true, choir: true, gyre: true, pale: true, archive: true, ashfall: true, vigil: true, ember: true };
+    s.missionsClaimed = { m1: true, m2: true, m3: true, m4: true, m5: true, m6: true };
+    s.fuel = 38; s.hull = 64; s.probes = 2; s.samples = 11; s.credits = 214; s.morale = 5; s.sols = 9; s.soldSamples = 18;
+    addLog(s, `<b>Discovery — First Ember.</b> The First Ember beats like a slow heart. We chart it, name it, and the whole reach feels smaller — and ours. <b>[+8 samples, +100 credits]</b>`, "find");
+    addLog(s, `<b>Charter step complete — Chart the First Ember.</b> Reward: +120 credits and the charter complete.`, "find");
+    api.state = s;
+    api.refresh();
+    api.endIfNeeded();
   }
-  state.fuel = 22; state.hull = 58; state.credits = 412; state.samples = 0; state.sol = 31;
-  state.outcome = 'win';
-  hud.hideBriefing();
-  hud.hideSiteCard();
-  hud.showDebrief(state, () => {});
-  refresh();
 }
-
-const noopHandlers = { onPlot: () => {}, onScan: () => {}, onSurvey: () => {} };
