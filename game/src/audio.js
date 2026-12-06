@@ -1,11 +1,9 @@
 // audio.js — tiny WebAudio synth: scan sweeps, discovery chimes, thrust.
 // One job: give the survey a voice. Everything is generated, no files.
-
 let ctx = null;
 let master = null;
 let muted = false;
 let thrustGain = null;
-
 export function initAudio() {
   if (ctx) { ctx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -27,7 +25,6 @@ export function initAudio() {
   src.connect(filter); filter.connect(thrustGain); thrustGain.connect(master);
   src.start();
 }
-
 function tone(freq, dur, type = 'sine', gain = 0.18, slideTo = null, delay = 0) {
   if (!ctx || muted) return;
   const t = ctx.currentTime + delay;
@@ -41,7 +38,6 @@ function tone(freq, dur, type = 'sine', gain = 0.18, slideTo = null, delay = 0) 
   osc.connect(g); g.connect(master);
   osc.start(t); osc.stop(t + dur + 0.05);
 }
-
 export function setThrustLevel(level) {
   if (thrustGain) thrustGain.gain.value = muted ? 0 : level * 0.12;
 }

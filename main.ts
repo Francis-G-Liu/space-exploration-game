@@ -7,7 +7,7 @@
 //
 // Local check:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
@@ -19,6 +19,28 @@ function stageTree(from: string, to: string): void {
   mkdirSync(to, { recursive: true });
   if (existsSync(from)) cpSync(from, to, { recursive: true });
 }
+
+// Fail fast with a plain-language fix when the hand-in is malformed,
+// instead of leaving the maker to decode a dossier refusal.
+function checkHandIn(): void {
+  const shotsDir = join(repoDir, 'screenshots');
+  const shots = existsSync(shotsDir)
+    ? readdirSync(shotsDir).filter((name) => /\.(png|jpe?g)$/i.test(name) && !name.startsWith('.'))
+    : [];
+  if (shots.length < 3 || shots.length > 4) {
+    console.error(`main.ts: screenshots/ must hold 3 or 4 PNG/JPEG renders (found ${shots.length}).`);
+    console.error('Retake the portraits with the shot harness, then run main.ts again.');
+    process.exitCode = 1;
+    return;
+  }
+  if (!existsSync(join(repoDir, 'game', 'index.html'))) {
+    console.error('main.ts: game/index.html is missing — the game cannot be handed in.');
+    process.exitCode = 1;
+  }
+}
+
+checkHandIn();
+if (process.exitCode) process.exit(process.exitCode);
 
 mkdirSync(outDir, { recursive: true });
 stageTree(join(repoDir, 'game'), join(outDir, 'game'));

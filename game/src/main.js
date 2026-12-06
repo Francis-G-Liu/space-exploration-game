@@ -1,27 +1,22 @@
 // main.js — Starlight Cartographer: game state, loop, rules of play.
 // One job: run the survey — fast first discovery, a priced route to the
-// next site, and an end screen that grades how the chart was flown.
-
+import { ACHIEVEMENTS, evaluateAchievements } from './achievements.js';
 import { buildWorld, surveyableCount, nearestHiddenSite, nearestObjective, sectorProgress, sectorOf, SECTORS, WORLD_W, WORLD_H } from './world.js';
 import { makeShip, updateShip, runScan, dockAtPort, orbitSite, scoreOf, scoreBreakdown, speedOf, applyBoon, gradeOf, SHARD_FUEL } from './ship.js';
-import { contractById, reserveVerdict, homeReserve, dataPayout } from './routes.js';
+import { contractById, reserveVerdict, homeReserve, dataPayout, payoutWithNerve, nerveReady } from './routes.js';
 import { makeCamera, followCamera, drawScene, drawChart } from './render.js';
-import { makeFx, burst, surveyMote, thrustSpark, floater, ping, addShake, updateFx } from './fx.js';
+import { makeFx, burst, surveyMote, thrustSpark, floater, ping, addShake, updateFx, shockwave } from './fx.js';
 import * as hud from './hud.js';
 import { initInput, thrustVector, boosting, takeClick, takeWheel } from './input.js';
 import * as audio from './audio.js';
 import { applyShot } from './shots.js';
-import { ACHIEVEMENTS, evaluateAchievements } from './achievements.js';
-
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const chartCanvas = document.getElementById('chart-canvas');
 const chartCtx = chartCanvas.getContext('2d');
-
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') || 7);
 const shot = params.get('shot');
-
 const state = {
   mode: 'start', // start | play | paused | discovery | end
   world: null, ship: null, cam: makeCamera(), fx: makeFx(),
@@ -31,8 +26,11 @@ const state = {
   contract: contractById(params.get('contract') || 'surveyor'),
   sectorBonus: 0, sectorsDone: new Set(),
   lastCause: null,
+  // Sixth-edition flight guidance: one-shot pilot notes, late-game
+  // events, and the clean-finish wager on the final approach.
+  notesSeen: new Set(), eventsFired: new Set(),
+  reachedFirstRing: false, docksAt10: null, cleanFinish: false,
 };
-
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   state.viewW = window.innerWidth; state.viewH = window.innerHeight;
@@ -42,18 +40,75 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
-
 function surveyedCount() { return state.world.sites.filter((s) => !s.home && s.surveyed).length; }
 function hiddenLeft() { return state.world.sites.filter((s) => !s.home && !s.revealed).length; }
 function objective() { return nearestObjective(state.world, state.ship); }
 function scoreNow() {
-  return scoreOf(state.ship, surveyedCount(), state.elapsed, state.sectorBonus, state.contract);
+  const base = scoreOf(state.ship, surveyedCount(), state.elapsed, state.sectorBonus, state.contract);
+  return base + (state.cleanFinish ? 200 : 0);
+}
+// The six-quest chain, read straight off flight state so it can never
+// drift from what the pilot actually did.
+function questState() {
+  const ship = state.ship, world = state.world;
+  const inner = sectorProgress(world, 'inner');
+  const done = [
+    ship.stats.scans >= 1,
+    state.reachedFirstRing || surveyedCount() >= 1,
+    surveyedCount() >= 1,
+    ship.bestStreak >= 2 || ship.dockCount >= 1,
+    inner.done >= inner.total,
+    ship.stats.laneTime >= 10 || ship.stats.slingshots >= 1,
+  ];
+  const current = done.findIndex((d) => !d);
+  return { done, current: current === -1 ? 7 : current + 1 };
+}
+function pilotNoteOnce(id, html, priority = 1) {
+  if (state.notesSeen.has(id)) return;
+  state.notesSeen.add(id);
+  hud.showPilotNote(html, 5200, priority);
+}
+// Late-game events: the Reach stirs as the chart fills. Each fires once,
+// changes the next decision, and is logged where the pilot will see it.
+function checkLateEvents() {
+  const surveyed = surveyedCount(), world = state.world, ship = state.ship;
+  const fire = (id) => { if (state.eventsFired.has(id)) return false; state.eventsFired.add(id); return true; };
+  if (surveyed >= 5 && fire('flare')) {
+    world.flare = 35;
+    hud.showMilestone('SOLAR FLARE — WIND LANES SURGE ×1.6 FOR 35s');
+    log('<b>Solar flare!</b> Every solar-wind lane surges ×1.6 for 35 seconds — ride one now, or survey inside the storm for the STORM RIDER honour.', 'gold');
+    pilotNoteOnce('flare', '<b>Solar flare:</b> lanes push 60% harder for 35s. Survey a site before it fades to earn <b>STORM RIDER</b>.', 2);
+  }
+  if (surveyed >= 9 && fire('shower')) {
+    let spawned = 0;
+    for (const site of world.sites) {
+      if (site.home || site.sector !== 'outer') continue;
+      world.shards.push({ x: site.x + 260, y: site.y - 180, r: 13, taken: false, spin: site.id });
+      spawned += 1;
+    }
+    hud.showMilestone('COMET SHOWER — ICE SHARDS RAIN ON THE OUTER DARK');
+    log(`<b>Comet shower:</b> ${spawned} fresh ice shards glint near the Outer Dark sites — +16 fuel each, if you can reach them.`, 'gold');
+  }
+  if (surveyed >= 11 && fire('signal')) {
+    const outer = world.sites.filter((s) => !s.home && s.sector === 'outer' && !s.surveyed);
+    outer.slice(0, 2).forEach((site, i) => {
+      world.beacons.push({ id: 90 + i, x: site.x - 320, y: site.y + 240, r: 13, taken: false, spin: i * 2, alloys: 15 });
+      ping(state.fx, site.x - 320, site.y + 240, '242,193,78');
+    });
+    hud.showMilestone('DERELICT SIGNAL — TWO SALVAGE CACHES MARKED');
+    log('<b>Derelict signal:</b> two salvage caches (+15 alloys, +8 fuel) ping near the remaining Outer Dark sites. Worth the detour?', 'gold');
+  }
+  if (surveyed >= 10 && state.docksAt10 === null) state.docksAt10 = ship.dockCount;
+  if (surveyed >= 12 && fire('final')) {
+    hud.showMilestone('FINAL APPROACH — ONE SITE LEFT · CLEAN FINISH +200');
+    log('<b>Final approach:</b> survey the last site without docking and the Service pays a <b>+200 clean-finish bonus</b>. Docking is safe — but it forfeits the wager.', 'gold');
+    pilotNoteOnce('final', '<b>One site left.</b> Finish without docking for <b>+200</b> — or dock safe and give the bonus up. Your call, cartographer.', 3);
+  }
 }
 function verdictNow() {
   const target = objective();
   return target ? reserveVerdict(state.world, state.ship, target) : null;
 }
-
 // Why this leg matters — the objective card's second line.
 function whyLine(target) {
   if (!target) return '';
@@ -64,17 +119,21 @@ function whyLine(target) {
   if (target.alloys) yieldBits.push(`${target.alloys} alloys`);
   if (target.fuel) yieldBits.push(`+${target.fuel} fuel`);
   const boonBit = target.boon ? ` Boon site: ${target.boon.label.split('—')[0].trim()}.` : '';
+  if (surveyed === total - 1) {
+    return `${target.kind} — the last site of the Reach. Survey it without docking for the +200 clean-finish bonus, or dock safe and forfeit it. Pays ${yieldBits.join(', ')}.${boonBit} Chart ${surveyed}/${total}.`;
+  }
+  if (nerveReady(state.ship, target)) {
+    return `${target.kind} in the ${sector.label} — nerve bonus live: thin tanks pay ×1.5 data here (${yieldBits.join(', ')}). Each survey triangulates the next contact.${boonBit} Chart ${surveyed}/${total}.`;
+  }
   if (progress.done + 1 >= progress.total) {
     return `${target.kind} — last site of the ${sector.label}. Survey it for the +${sector.bonus} sector bonus and ${yieldBits.join(', ')}.${boonBit} Chart ${surveyed}/${total}.`;
   }
   return `${target.kind} in the ${sector.label} (${progress.done}/${progress.total} charted). Pays ${yieldBits.join(', ')}; each survey triangulates the next contact.${boonBit} Chart ${surveyed}/${total}.`;
 }
-
 function log(html, kind = '') {
   state.logEntries.push(html);
   hud.addLog(html, kind, state.elapsed);
 }
-
 function newSurvey() {
   state.world = buildWorld(seed);
   const home = state.world.sites[0];
@@ -87,12 +146,13 @@ function newSurvey() {
   state.coachStep = 1; state.hasFlown = false;
   state.sectorBonus = 0; state.sectorsDone = new Set();
   state.lastCause = null;
+  state.notesSeen = new Set(); state.eventsFired = new Set();
+  state.reachedFirstRing = false; state.docksAt10 = null; state.cleanFinish = false;
   hud.clearLog();
   hud.hideEnd(); hud.hideDiscovery(); hud.hideChart(); hud.showPaused(false);
-  hud.hideStamp(); hud.hideMilestone();
-  hud.updateCoach(1);
+  hud.hideStamp(); hud.hideMilestone(); hud.hidePilotNote(); hud.hideLaunchBanner();
+  hud.updateQuests(1, [false, false, false, false, false, false]);
 }
-
 function startGame() {
   if (!shot) audio.initAudio();
   newSurvey();
@@ -110,11 +170,15 @@ function startGame() {
     log('Two contacts already on the chart. Press <b>Space</b> to scan for more.');
   }
   const first = objective();
-  if (first) log(`First objective: <b>${first.name}</b> (${first.kind}). Click it or thrust toward the compass — a first chart inside a minute.`);
-  hud.setPrompt('Step 1 — fly to the gold objective (click to set course)');
-  state.coachStep = 2; hud.updateCoach(2);
+  if (first) {
+    log(`First objective: <b>${first.name}</b> (${first.kind}). Click it or thrust toward the compass — a first chart inside a minute.`);
+    const dist = Math.round(Math.hypot(first.x - state.ship.x, first.y - state.ship.y));
+    hud.showLaunchBanner(first.name, dist);
+  }
+  hud.setPrompt('Quest 2 — fly to the gold objective (click / tap to set course)');
+  state.coachStep = 2;
+  const qs = questState(); hud.updateQuests(qs.current, qs.done);
 }
-
 function checkSector(site) {
   const progress = sectorProgress(state.world, site.sector);
   if (progress.done >= progress.total && !state.sectorsDone.has(site.sector)) {
@@ -133,24 +197,38 @@ function checkSector(site) {
   }
   return null;
 }
-
 function surveySiteInstant(site) {
   const ship = state.ship;
+  const payout = payoutWithNerve(state.contract, site, ship.streak + 1, ship);
   site.revealed = true; site.surveyed = true;
   site.surveyOrder = surveyedCount();
   if (ship.stats.firstSurveyAt === null) ship.stats.firstSurveyAt = state.elapsed;
   ship.streak += 1; ship.bestStreak = Math.max(ship.bestStreak, ship.streak);
-  const dataGain = dataPayout(state.contract, site, ship.streak);
+  const dataGain = payout.data;
+  if (payout.nerve) { ship.stats.nerveSurveys += 1; ship.stats.nerveBonusData += dataGain - payout.base; }
+  if (state.world.flare > 0) ship.stats.flareSurveys += 1;
   ship.data += dataGain;
   ship.alloys += site.alloys;
   ship.fuel = Math.min(ship.maxFuel, ship.fuel + site.fuel);
   applyBoon(ship, site, state.world);
   state.route.push({ order: site.surveyOrder, name: site.name, when: hud.formatTime(state.elapsed) });
-  log(`<b>${site.name}</b> surveyed — ${site.kind}. +${dataGain} data${site.alloys ? `, +${site.alloys} alloys` : ''}${site.fuel ? `, +${site.fuel} fuel` : ''}.`, 'gold');
+  log(`<b>${site.name}</b> surveyed — ${site.kind}. +${dataGain} data${payout.nerve ? ' (nerve ×1.5)' : ''}${site.alloys ? `, +${site.alloys} alloys` : ''}${site.fuel ? `, +${site.fuel} fuel` : ''}.`, 'gold');
   checkSector(site);
+  checkLateEvents();
+  settleCleanFinish();
+  const qs = questState(); hud.updateQuests(qs.current, qs.done);
   return triangulate(site);
 }
-
+// The clean-finish wager settles the moment the 13th site lands: no dock
+// since the chart hit 10/13, and the Service pays +200.
+function settleCleanFinish() {
+  if (surveyedCount() >= surveyableCount(state.world) && !state.cleanFinish) {
+    if (state.docksAt10 !== null && state.ship.dockCount === state.docksAt10) {
+      state.cleanFinish = true;
+      log('<b>Clean finish!</b> The final approach was flown without docking — +200 bonus banked.', 'gold');
+    }
+  }
+}
 function triangulate(fromSite) {
   const next = nearestHiddenSite(state.world, fromSite.x, fromSite.y);
   if (next) {
@@ -160,7 +238,6 @@ function triangulate(fromSite) {
   }
   return next;
 }
-
 function failureCause(kind) {
   const surveyed = surveyedCount(), total = surveyableCount(state.world);
   if (kind === 'stranded') {
@@ -177,12 +254,11 @@ function failureCause(kind) {
   }
   return null;
 }
-
 function endGame(win, title, text, causeKind) {
   state.mode = 'end';
   audio.playEnd(win);
   audio.setThrustLevel(0);
-  hud.updateCoach(5);
+  const qsEnd = questState(); hud.updateQuests(qsEnd.current, qsEnd.done);
   const surveyed = surveyedCount();
   const total = surveyableCount(state.world);
   let score = scoreNow() + (win ? 500 : 0);
@@ -193,13 +269,14 @@ function endGame(win, title, text, causeKind) {
   const achievements = evaluateAchievements({
     ship: state.ship, surveyed, total, elapsed: state.elapsed, win,
     sectorsDone: state.sectorsDone.size, lanternSurveyed: !!(lantern && lantern.surveyed),
+    cleanFinish: state.cleanFinish,
   });
   if (achievements.length) audio.playAchievement();
   hud.showEnd({
     win, title, text, grade, rank, contractName: state.contract.name,
     route: state.route,
     cause: win ? null : failureCause(causeKind),
-    breakdown: scoreBreakdown(state.ship, surveyed, state.elapsed, state.sectorBonus, state.contract, win),
+    breakdown: scoreBreakdown(state.ship, surveyed, state.elapsed, state.sectorBonus, state.contract, win, { cleanFinish: state.cleanFinish, nerveBonusData: state.ship.stats.nerveBonusData }),
     achievements, totalAchievements: ACHIEVEMENTS.length,
     stats: [
       ['SITES SURVEYED', `${surveyed}/${total}`],
@@ -216,7 +293,6 @@ function endGame(win, title, text, causeKind) {
   });
   hud.setPrompt('');
 }
-
 function checkEnd(dt = 1 / 60) {
   const ship = state.ship;
   if (surveyedCount() >= surveyableCount(state.world)) {
@@ -237,7 +313,6 @@ function checkEnd(dt = 1 / 60) {
     }
   } else state.strandedTimer = 0;
 }
-
 function handleEvents(events) {
   const ship = state.ship;
   for (const ev of events) {
@@ -260,6 +335,7 @@ function handleEvents(events) {
       audio.playSling();
       floater(state.fx, ship.x, ship.y - 38, 'SLINGSHOT!', '#cfc4ff');
       log(`Gravity slingshot around <b>${ev.site.name}</b> — free speed.`);
+      pilotNoteOnce('sling', '<b>Slingshot!</b> Skimming a gravity well tangentially leaves you faster than you arrived — free speed, no fuel burned.');
     } else if (ev.type === 'hit') {
       audio.playHit();
       addShake(state.fx, 7);
@@ -292,12 +368,22 @@ function handleEvents(events) {
       state.route.push({ order: site.surveyOrder, name: site.name, when: hud.formatTime(state.elapsed) });
       burst(state.fx, site.x, site.y, 46, '242,193,78', 230, 1.1, 3.2);
       burst(state.fx, ship.x, ship.y, 24, '79,227,193', 170, 0.9, 2.8);
+      shockwave(state.fx, site.x, site.y);
+      addShake(state.fx, 2.5);
       floater(state.fx, site.x, site.y - site.radius - 30, `+${ev.dataGain} DATA`, '#4fe3c1');
+      if (ev.nerve) {
+        floater(state.fx, site.x, site.y - site.radius - 54, 'NERVE ×1.5', '#ff7a6b');
+        log('<b>Nerve bonus:</b> the Outer Dark paid ×1.5 for surveying on thin tanks.', 'gold');
+      }
+      if (ev.flare) log('<b>Storm survey:</b> charted inside the solar flare — STORM RIDER honour in reach.', 'gold');
       const boon = applyBoon(ship, site, state.world);
       if (boon) { audio.playBoon(); log(`<b>Boon:</b> ${boon.label}.`, 'gold'); }
       log(`<b>${site.name}</b> surveyed — ${site.kind}. +${ev.dataGain} data${site.alloys ? `, +${site.alloys} alloys` : ''}${site.fuel ? `, +${site.fuel} fuel` : ''}${ship.streak > 1 ? ` · streak ×${ship.streak}` : ''}.`, 'gold');
       const sectorDone = checkSector(site);
+      checkLateEvents();
+      settleCleanFinish();
       const nextSite = triangulate(site);
+      if (ship.streak === 3) pilotNoteOnce('streak3', '<b>Streak ×3!</b> Chained surveys multiply data. Docking banks the streak but resets it — the fuel tick says whether you can afford one more leg.', 2);
       // Chart milestones: name the moment so progress feels like a story,
       // not a counter. The sector stamp already covers sector finishes.
       const charted = surveyedCount(), chartTotal = surveyableCount(state.world);
@@ -307,13 +393,13 @@ function handleEvents(events) {
         else if (charted === 9) hud.showMilestone('CHART 9/13 — ONLY THE OUTER DARK REMAINS');
         else if (charted === chartTotal - 1) hud.showMilestone('ONE SITE LEFT — BRING THE CHART HOME');
       }
-      state.coachStep = 4; hud.updateCoach(4);
-      hud.showDiscovery(site, { surveyed: surveyedCount(), total: surveyableCount(state.world), dataGain: ev.dataGain, boon, nextSite, sectorDone, firstSurvey });
+      state.coachStep = 4;
+      const qs = questState(); hud.updateQuests(qs.current, qs.done);
+      hud.showDiscovery(site, { surveyed: surveyedCount(), total: surveyableCount(state.world), dataGain: ev.dataGain, boon, nextSite, sectorDone, firstSurvey, nerve: ev.nerve });
       state.mode = 'discovery';
     }
   }
 }
-
 function doScan() {
   const found = runScan(state.ship, state.world);
   if (!found) return;
@@ -324,7 +410,6 @@ function doScan() {
     log(`Long-range scan: <b>${found.length} new contact${found.length > 1 ? 's' : ''}</b> — ${found.map((s) => s.name).join(', ')}.`);
   } else log('Long-range scan: no new contacts in range. Fly further out.');
 }
-
 function doInteract() {
   const ship = state.ship;
   const site = orbitSite(ship, state.world);
@@ -340,16 +425,15 @@ function doInteract() {
   if (!site.surveyed && !ship.surveying) {
     if (speedOf(ship) > 150) { hud.setPrompt('Too fast to survey — brake inside the orbit ring'); return; }
     ship.surveying = site; ship.surveyProgress = 0; ship.surveyTick = 0;
-    if (state.coachStep < 3) { state.coachStep = 3; hud.updateCoach(3); }
+    state.reachedFirstRing = true;
+    const qs = questState(); hud.updateQuests(qs.current, qs.done);
     log(`Surveying <b>${site.name}</b>… hold position in the ring.`);
   }
 }
-
 function pickContract(id) {
   state.contract = contractById(id);
   hud.markContract(state.contract.id);
 }
-
 function onAction(code) {
   if (state.mode === 'start') {
     if (code === 'Digit1') pickContract('surveyor');
@@ -386,7 +470,6 @@ function onAction(code) {
   if (code === 'Space') doScan();
   if (code === 'KeyE') doInteract();
 }
-
 initInput(canvas, onAction);
 document.getElementById('launch').addEventListener('click', startGame);
 document.getElementById('again').addEventListener('click', startGame);
@@ -397,22 +480,24 @@ for (const card of document.querySelectorAll('.contract-card')) {
   card.addEventListener('click', () => pickContract(card.dataset.contract));
 }
 hud.markContract(state.contract.id);
-
 function screenToWorld(sx, sy) {
   return {
     x: state.cam.x + (sx - state.viewW / 2) / state.cam.zoom,
     y: state.cam.y + (sy - state.viewH / 2) / state.cam.zoom,
   };
 }
-
 function refreshHud() {
   const surveyed = surveyedCount();
   const target = objective();
-  hud.updateHud(state.ship, surveyed, surveyableCount(state.world), state.elapsed, scoreNow(), state.contract, homeReserve(state.world, state.ship));
-  hud.updateObjective(target, state.ship, surveyed, surveyableCount(state.world), hiddenLeft(), verdictNow(), whyLine(target));
+  hud.updateHud(state.ship, surveyed, surveyableCount(state.world), state.elapsed, scoreNow(), state.contract, homeReserve(state.world, state.ship), state.world.flare || 0);
+  hud.updateObjective(target, state.ship, surveyed, surveyableCount(state.world), hiddenLeft(), verdictNow(), whyLine(target), {
+    nerve: nerveReady(state.ship, target),
+    finalApproach: surveyed === surveyableCount(state.world) - 1,
+  });
   hud.updateSectors(SECTORS.map((s) => ({ label: s.label, css: s.css, ...sectorProgress(state.world, s.id) })));
+  const qs = questState();
+  hud.updateQuests(qs.current, qs.done);
 }
-
 let last = performance.now();
 let frozen = false;
 function frame(now) {
@@ -422,28 +507,27 @@ function frame(now) {
   last = now;
   state.time += dt;
   if (!state.world) { newSurvey(); state.cam.x = state.ship.x; state.cam.y = state.ship.y; }
-
   if (state.mode === 'start') {
     state.cam.x = WORLD_W * 0.5 + Math.cos(state.time * 0.05) * 760;
     state.cam.y = WORLD_H * 0.5 + Math.sin(state.time * 0.037) * 520;
     state.cam.zoom = 0.6;
   }
-
   if (state.mode === 'play') {
     state.elapsed += dt;
+    if (state.world.flare > 0) state.world.flare = Math.max(0, state.world.flare - dt);
     const wheel = takeWheel();
     if (wheel) state.cam.zoom = Math.max(0.5, Math.min(1.7, state.cam.zoom * (wheel > 0 ? 0.88 : 1.14)));
     const click = takeClick();
     if (click && !hud.chartOpen()) {
       const w = screenToWorld(click.x, click.y);
       state.ship.course = { x: Math.max(30, Math.min(WORLD_W - 30, w.x)), y: Math.max(30, Math.min(WORLD_H - 30, w.y)) };
-      if (!state.hasFlown) { state.hasFlown = true; if (state.coachStep === 2) { state.coachStep = 3; hud.updateCoach(3); } }
+      if (!state.hasFlown) { state.hasFlown = true; hud.hideLaunchBanner(); }
       log('Course set. Autopilot engaged — thrust keys take the helm back.');
     }
     const thrust = thrustVector();
     if ((thrust.x !== 0 || thrust.y !== 0) && !state.hasFlown) {
       state.hasFlown = true;
-      if (state.coachStep === 2) { state.coachStep = 3; hud.updateCoach(3); }
+      hud.hideLaunchBanner();
     }
     const events = [];
     updateShip(state.ship, state.world, thrust, boosting(), dt, events, state.contract);
@@ -453,32 +537,33 @@ function frame(now) {
     if (state.ship.surveying) surveyMote(state.fx, state.ship.surveying, state.ship);
     audio.setThrustLevel(state.ship.thrustLevel);
     followCamera(state.cam, state.ship, state.viewW, state.viewH, dt);
-
     const site = orbitSite(state.ship, state.world);
+    if (site && !site.home && !site.surveyed && !state.reachedFirstRing) {
+      state.reachedFirstRing = true;
+      pilotNoteOnce('ring', '<b>You are in the orbit ring.</b> Brake below survey speed, press <b>E</b> (or SURVEY), and hold position for two seconds.', 2);
+    }
+    if (state.ship.inLane) pilotNoteOnce('lane', '<b>Solar wind caught:</b> the lane pushes you for free — tanks untouched. Ride it, or thrust across it; the forecast already prices both.');
+    if (state.ship.fuel < 25 && state.ship.fuel > 0) pilotNoteOnce('lowfuel', '<b>Fuel under 25.</b> The white tick on the gauge is the trip home. Ice shards give +16, the comet +20 — or follow the gold beam back to Port Meridian.', 3);
     if (state.ship.surveying) hud.setPrompt(`Surveying ${state.ship.surveying.name}… ${Math.floor(state.ship.surveyProgress * 100)}%`);
     else if (site && site.home) hud.setPrompt('Press E to dock — refuel & repair');
     else if (site && !site.surveyed) hud.setPrompt(speedOf(state.ship) > 150 ? `Brake to survey ${site.name}` : `Press E to survey ${site.name}`);
     else if (state.ship.fuel < 20) hud.setPrompt('Fuel low — find ice shards or return to Port Meridian');
     else hud.setPrompt('');
-
     if (state.mode === 'play') checkEnd(dt);
   }
-
   updateFx(state.fx, dt);
   drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, state.time, state.fx, state.mode === 'start' ? null : objective(), state.mode === 'start' ? null : verdictNow());
   if (state.mode === 'play' || state.mode === 'discovery' || state.mode === 'paused') refreshHud();
 }
 requestAnimationFrame(frame);
-
 if (shot) {
   startGame();
   applyShot(shot, { state, log, surveySiteInstant, endGame, drawChartNow: () => drawChart(chartCtx, state.world, state.ship, objective()), hud, fx: state.fx, pickContract });
   refreshHud();
   drawScene(ctx, state.world, state.ship, state.cam, state.viewW, state.viewH, 12, state.fx, objective(), verdictNow());
 }
-
 window.__cartographer = {
-  state, startGame, surveyedCount, objective, pickContract, surveySiteInstant,
+  state, startGame, surveyedCount, objective, pickContract, surveySiteInstant, questState, checkLateEvents,
   // Freeze the frame loop after one final draw — used by the screenshot
   // harness so captures are deterministic stills of real play.
   freezeFrame() {
