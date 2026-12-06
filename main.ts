@@ -1,4 +1,4 @@
-// STARHOLLOW entry program (Node 22, standard library only).
+// STARLIGHT CARTOGRAPHER entry program (Node 22, standard library only).
 // Copies game/ and screenshots/ to the output directory and writes dossier.json
 // with the kit's buildDossier, exactly as the sealed gate rebuilds it.
 
@@ -27,6 +27,7 @@ const caps = {
 
 try {
   writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+  console.log('dossier.json written');
 } catch (err) {
   if (err instanceof DossierError) {
     console.error(`dossier refused: ${err.message}`);

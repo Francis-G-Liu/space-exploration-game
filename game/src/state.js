@@ -1,9 +1,18 @@
 // Run state for one expedition: resources, chart knowledge, keys and the log.
 
-import { SITES } from "./sites.js";
+import { SITES, sectorUnlocked, jumpCost } from "./sites.js";
 
-export const START = { fuel: 70, hull: 100, probes: 4, samples: 0, credits: 40, morale: 3, sols: 45 };
-export const CAPS = { fuel: 120, hull: 100, probes: 12, samples: 40, morale: 6 };
+export const START = { fuel: 80, hull: 100, probes: 5, samples: 0, credits: 50, sols: 50 };
+export const BASE_CAPS = { fuel: 140, hull: 100, probes: 12, samples: 40 };
+
+export function capsFor(state) {
+  return {
+    fuel: BASE_CAPS.fuel + (state.upgrades.tanks ? 40 : 0),
+    hull: BASE_CAPS.hull + (state.upgrades.plating ? 40 : 0),
+    probes: BASE_CAPS.probes,
+    samples: BASE_CAPS.samples,
+  };
+}
 
 export function newRun(seed) {
   const siteSector = {};
@@ -11,13 +20,16 @@ export function newRun(seed) {
   return {
     seed, rngState: seed >>> 0,
     fuel: START.fuel, hull: START.hull, probes: START.probes,
-    samples: START.samples, credits: START.credits, morale: START.morale, sols: START.sols,
+    samples: START.samples, credits: START.credits, sols: START.sols,
     at: "haven", selected: "vesper",
     scanned: { haven: true }, surveyed: {}, siteSector,
     keys: { driftKey: false, cinderCipher: false },
-    upgrades: { engine: false },
-    log: [], missionsClaimed: {}, soldSamples: 0, phase: "chart",
-    over: false, ending: null,
+    starKeys: 0,
+    upgrades: { engine: false, plating: false, scanner: false, tanks: false },
+    contracts: [], contractsDone: 0, contractSeq: 0,
+    log: [], questsClaimed: {}, soldSamples: 0,
+    stats: { jumps: 0, scans: 0, hits: 0, eventsSeen: 0, surveys: 0, bestSale: 0 },
+    phase: "title", over: false, ending: null, lastEventId: "",
   };
 }
 
@@ -28,11 +40,11 @@ export function rng(state) {
 }
 
 export function clampResources(state) {
-  state.fuel = Math.max(0, Math.min(CAPS.fuel, state.fuel));
-  state.hull = Math.max(0, Math.min(CAPS.hull, state.hull));
-  state.probes = Math.max(0, Math.min(CAPS.probes, state.probes));
-  state.samples = Math.max(0, Math.min(CAPS.samples, state.samples));
-  state.morale = Math.max(0, Math.min(CAPS.morale, state.morale));
+  const caps = capsFor(state);
+  state.fuel = Math.max(0, Math.min(caps.fuel, state.fuel));
+  state.hull = Math.max(0, Math.min(caps.hull, state.hull));
+  state.probes = Math.max(0, Math.min(caps.probes, state.probes));
+  state.samples = Math.max(0, Math.min(caps.samples, state.samples));
   state.credits = Math.max(0, state.credits);
   state.sols = Math.max(0, state.sols);
 }
@@ -53,21 +65,57 @@ export function surveyedCount(state) {
   return Object.values(state.surveyed).filter(Boolean).length;
 }
 
+export function scannedCount(state) {
+  return Object.values(state.scanned).filter(Boolean).length;
+}
+
+// Score with a readable breakdown for the debrief.
 export function finalScore(state) {
-  const missions = Object.keys(state.missionsClaimed).length;
-  return surveyedCount(state) * 100
-    + state.soldSamples * 6
-    + missions * 150
-    + state.credits
-    + state.fuel + state.hull
-    + state.morale * 25
-    + (state.surveyed.ember ? 500 : 0);
+  const quests = Object.keys(state.questsClaimed).length;
+  const lines = [
+    ["Sites surveyed ×100", surveyedCount(state) * 100],
+    ["Charter steps ×150", quests * 150],
+    ["Samples sold ×6", state.soldSamples * 6],
+    ["Contracts fulfilled ×40", state.contractsDone * 40],
+    ["Credits in hand", state.credits],
+    ["Fuel + hull remaining", state.fuel + state.hull],
+    ["Star keys ×75", state.starKeys * 75],
+    ["Vault opened", state.surveyed.vault ? 300 : 0],
+    ["First Light charted", state.surveyed.heart ? 500 : 0],
+  ];
+  const total = lines.reduce((a, [, v]) => a + v, 0);
+  return { total, lines };
+}
+
+export function gradeFor(score, won) {
+  if (won && score >= 2600) return "S";
+  if (score >= 2100) return "A";
+  if (score >= 1500) return "B";
+  if (score >= 900) return "C";
+  return "D";
+}
+
+// Honours: small seals that reward different ways of flying the reach.
+export function honours(state) {
+  const surveyed = surveyedCount(state);
+  return [
+    { id: "first", label: "FIRST CHART", earned: surveyed >= 1 },
+    { id: "keys", label: "KEYBEARER", earned: state.keys.driftKey && state.keys.cinderCipher },
+    { id: "vault", label: "VAULT OPENER", earned: !!state.surveyed.vault },
+    { id: "gyre", label: "GYRE RIDER", earned: !!state.surveyed.gyremouth && !!state.surveyed.crownmouth },
+    { id: "hold", label: "FULL HOLD", earned: state.soldSamples >= 20 },
+    { id: "trader", label: "FAR TRADER", earned: state.stats.bestSale >= 200 },
+    { id: "untouched", label: "UNTOUCHED", earned: !!state.surveyed.heart && state.hull >= 90 },
+    { id: "carto", label: "CARTOGRAPHER", earned: surveyed >= 18 },
+    { id: "contract", label: "CONTRACT KEEPER", earned: state.contractsDone >= 4 },
+    { id: "storm", label: "STORM RIDER", earned: state.stats.eventsSeen >= 3 },
+  ];
 }
 
 export function checkEnding(state) {
-  if (state.surveyed.ember) return { kind: "win", title: "THE CROWN IS CHARTED", text: "The First Ember is on the chart, the charter is complete, and the Kestrel of Hours turns for home with a full hold and a fuller log." };
-  if (state.hull <= 0) return { kind: "hull", title: "THE HULL GIVES WAY", text: "One strike too many. The crew takes to the pods, and the reach keeps the Kestrel. The log, at least, was transmitted." };
-  if (state.sols <= 0) return { kind: "time", title: "THE CHARTER LAPSES", text: "Forty-five sols, spent. The guild recalls the charter, but every site you charted stays charted — the next expedition starts from your map." };
+  if (state.surveyed.heart) return { kind: "win", title: "THE CROWN IS CHARTED", text: "First Light is on the chart, the charter is complete, and the Lumen of Hours turns for home with a full hold and a fuller log." };
+  if (state.hull <= 0) return { kind: "hull", title: "THE HULL GIVES WAY", text: "One strike too many. The crew takes to the pods, and the reach keeps the Lumen. The log, at least, was transmitted." };
+  if (state.sols <= 0) return { kind: "time", title: "THE CHARTER LAPSES", text: "Fifty sols, spent. The guild recalls the charter, but every site you charted stays charted — the next expedition starts from your map." };
   if (state.fuel <= 0) return { kind: "stranded", title: "BECALMED IN THE DARK", text: "The tanks run dry between lights. A rescue tug will come, eventually, and the log will make fine reading on the way home." };
   if (state.phase === "chart" && isStranded(state)) return { kind: "stranded", title: "BECALMED IN THE DARK", text: "The tanks hold dregs, but no lit dock is within reach and nothing aboard will buy the difference. A rescue tug will come, eventually — and the log will make fine reading on the way home." };
   return null;
@@ -79,16 +127,12 @@ function isStranded(state) {
   if (!here) return false;
   // An unsurveyed site may still yield the fuel or cargo that saves the run.
   if (!state.surveyed[here.id]) return false;
-  if (here.kind === "depot" && (state.samples > 0 || state.credits >= 20)) return false;
+  if (here.kind === "depot" && (state.samples > 0 || state.credits >= 12)) return false;
   let minCost = Infinity;
   for (const s of SITES) {
     if (s.id === here.id) continue;
-    const open = s.sector <= 1 || (s.sector === 2 ? state.keys.driftKey : state.keys.cinderCipher);
-    if (!open) continue;
-    const d = Math.hypot(s.x - here.x, s.y - here.y);
-    const base = Math.round(d / 14);
-    const cost = state.upgrades.engine ? Math.max(4, Math.round(base * 0.7)) : base;
-    if (cost < minCost) minCost = cost;
+    if (!sectorUnlocked(state, s.sector)) continue;
+    minCost = Math.min(minCost, jumpCost(here, s, state));
   }
   return state.fuel < minCost;
 }

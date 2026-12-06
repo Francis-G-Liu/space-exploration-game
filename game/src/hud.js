@@ -1,131 +1,211 @@
-// DOM HUD: resource readouts, charter chips, site card, actions and the log.
+// DOM panels: resource figures, quest chain, contract board, site card, log.
 
-import { SECTORS, siteById, sectorUnlocked, gateHint, jumpCost, jumpSols } from "./sites.js";
-import { missionStates, activeMission } from "./missions.js";
-import { scanReport, DEPOT_PRICES } from "./survey.js";
+import { SECTORS, siteById, sectorUnlocked, gateHint } from "./sites.js";
+import { capsFor, surveyedCount, finalScore, gradeFor, honours } from "./state.js";
+import { questStates, activeQuest, contractProgress } from "./missions.js";
+import { routeInfo } from "./chart.js";
+import { TRADE, UPGRADES, sellValue } from "./survey.js";
 
 const $ = (id) => document.getElementById(id);
+const HAZARD_WORDS = ["calm", "light rocks", "rocky", "brutal rocks"];
+const KIND_WORDS = { depot: "Depot", planet: "Planet", derelict: "Derelict", anomaly: "Anomaly", station: "Station", wormhole: "Gyre whirlpool", vault: "Sealed vault", heart: "The heart" };
 
 export function renderResources(state) {
-  setBar("res-fuel", state.fuel, 120);
-  setBar("res-hull", state.hull, 100);
+  const caps = capsFor(state);
+  setBar("res-fuel", state.fuel, caps.fuel);
+  setBar("res-hull", state.hull, caps.hull);
   setNum("res-probes", state.probes);
-  setNum("res-samples", state.samples);
+  setNum("res-samples", `${state.samples}/${caps.samples}`);
   setNum("res-credits", state.credits);
-  setNum("res-morale", state.morale);
+  setNum("res-keys", `${"★".repeat(state.starKeys)}${"☆".repeat(3 - state.starKeys)}`);
   setNum("res-sols", state.sols);
+  $("res-fuel").classList.toggle("low", state.fuel <= 22);
+  $("res-hull").classList.toggle("low", state.hull <= 30);
+  $("res-sols").classList.toggle("low", state.sols <= 8);
 }
 
-function setBar(id, v, max) {
+function setBar(id, value, cap) {
   const el = $(id);
-  el.querySelector("b").textContent = `${v}/${max}`;
-  el.querySelector(".bar i").style.width = `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
-  el.classList.toggle("low", v <= max * 0.22);
+  el.querySelector("b").textContent = `${value}/${cap}`;
+  el.querySelector(".bar i").style.width = `${Math.max(0, Math.min(100, (value / cap) * 100))}%`;
 }
 
-function setNum(id, v) {
-  const el = $(id);
-  el.querySelector("b").textContent = String(v);
-  el.classList.toggle("low", v <= 1 && id !== "res-samples" && id !== "res-credits");
+function setNum(id, value) { $(id).querySelector("b").textContent = value; }
+
+export function renderQuestBar(state) {
+  const states = questStates(state);
+  const activeIdx = states.findIndex((q) => !q.done);
+  $("questbar").innerHTML = states.map((q, i) => `
+    <div class="quest-step ${q.done ? "done" : i === activeIdx ? "active" : ""}">
+      <div class="q-num">CHARTER ${i + 1}/7${q.starKey ? " · ★ STAR KEY" : ""}</div>
+      <div class="q-title">${q.title}</div>
+      <div class="q-goal">${q.done ? "Complete" : `${q.goal} (${q.got}/${q.need})`}</div>
+    </div>`).join("");
 }
 
-export function renderMissions(state) {
-  const wrap = $("missions");
-  const active = activeMission(state);
-  wrap.innerHTML = missionStates(state).map((m, i) => {
-    const cls = m.done ? "chip done" : active && active.index === i ? "chip active" : "chip";
-    const prog = m.need > 1 ? ` (${Math.min(m.got, m.need)}/${m.need})` : "";
-    return `<span class="${cls}" title="${m.goal} — reward: ${m.rewardText}">${i + 1}. ${m.title}${prog}</span>`;
-  }).join("");
-}
-
-export function renderLog(state) {
-  $("log").innerHTML = state.log.map((e) =>
-    `<li class="${e.kind}"><span class="sol">sol ${e.sol}</span> ${e.text}</li>`).join("");
+export function renderTitleQuest(state) {
+  const active = activeQuest(state);
+  const el = $("title-quest");
+  if (!active) { el.innerHTML = `<div class="tq-label">CHARTER</div><b>Complete — the reach is charted.</b>`; return; }
+  el.innerHTML = `<div class="tq-label">CHARTER STEP ${active.index + 1} OF 7</div><b>${active.title}:</b> ${active.goal} (${active.got}/${active.need}) — reward: ${active.rewardText}.`;
 }
 
 export function renderSiteCard(state) {
   const site = siteById(state.selected);
   const here = siteById(state.at);
-  const sec = SECTORS[site.sector];
-  const open = sectorUnlocked(state, site.sector);
-  const scanned = !!state.scanned[site.id];
-  const surveyed = !!state.surveyed[site.id];
-  const cost = jumpCost(here, site, state);
-  const sols = jumpSols(here, site);
-  const facts = [];
-  facts.push(`<span class="fact">kind <b>${site.kind}</b></span>`);
-  facts.push(`<span class="fact">hazard <b>${"◆".repeat(site.hazard)}${"◇".repeat(3 - site.hazard)}</b></span>`);
-  if (site.id !== here.id) facts.push(`<span class="fact${cost > state.fuel ? " warn" : ""}">jump <b>${cost} fuel · ${sols} sol${sols > 1 ? "s" : ""}</b></span>`);
-  if (site.kind === "depot") facts.push(`<span class="fact">samples sell <b>${sec.samplePrice} cr/case</b></span>`);
-  if (surveyed) facts.push(`<span class="fact"><b>✓ charted</b></span>`);
-  else if (scanned) facts.push(`<span class="fact"><b>scanned</b></span>`);
-  $("sitecard").innerHTML = `
-    <div class="sector">${sec.name.toUpperCase()}${open ? "" : " · LOCKED"}</div>
-    <h2>${site.name}</h2>
-    <p>${open ? site.lore : gateHint(site.sector)}</p>
-    <div class="facts">${facts.join("")}</div>
-    ${scanned && !surveyed ? `<p style="color:#ffd97a">${scanReport(site)}</p>` : ""}
-    ${surveyed ? `<p style="color:#57e6c9">${site.find}</p>` : ""}
-  `;
-  return site;
+  const card = $("sitecard");
+  if (!site) { card.innerHTML = ""; return; }
+  const known = state.scanned[site.id] || state.surveyed[site.id];
+  const locked = !sectorUnlocked(state, site.sector);
+  const route = routeInfo(state, site);
+  const sector = SECTORS[site.sector];
+  let routeLine;
+  if (site.id === state.at) routeLine = `<div class="site-route">You are here — ${here.name}.</div>`;
+  else if (locked) routeLine = `<div class="site-route bad">${gateHint(site.sector)}</div>`;
+  else if (route.ok) routeLine = `<div class="site-route">${route.wormhole ? "Ride the gyre: free · 1 sol" : `Route: ${route.fuel} fuel · ${route.sols} sol${route.sols > 1 ? "s" : ""} · ${HAZARD_WORDS[site.hazard]}`}</div>`;
+  else routeLine = `<div class="site-route bad">${route.reason}</div>`;
+  const yieldLine = known ? `<div class="yield-line">Survey haul: ${yieldText(site)}</div>` : `<div class="yield-line">Unscanned — spend a probe (S) to reveal its haul.</div>`;
+  const surveyedTag = state.surveyed[site.id] ? " · ✓ surveyed" : "";
+  card.innerHTML = `
+    <div class="site-name" style="color:${sector.color}">${known || locked ? site.name : "Uncharted site"}</div>
+    <div class="site-meta">${KIND_WORDS[site.kind]} · ${sector.name} · hazard: ${HAZARD_WORDS[site.hazard]}${surveyedTag}</div>
+    <div class="site-lore">${known || locked ? site.lore : "A blip on the long scan. Something is out there, worth reaching."}</div>
+    ${yieldLine}${routeLine}`;
 }
 
-export function renderActions(state, handlers) {
+function yieldText(site) {
+  const y = site.yield || {};
+  const parts = [];
+  if (y.samples) parts.push(`${y.samples} samples`);
+  if (y.fuel) parts.push(`+${y.fuel} fuel`);
+  if (y.probes) parts.push(`+${y.probes} probes`);
+  if (y.hull) parts.push(`+${y.hull} hull`);
+  if (y.credits) parts.push(`${y.credits} credits`);
+  if (site.key === "driftKey") parts.push("the DRIFT KEY");
+  if (site.key === "cinderCipher") parts.push("the CINDER CIPHER");
+  if (site.kind === "vault") parts.push("needs 3 star keys to open");
+  if (site.kind === "wormhole") parts.push("chart both mouths to ride free");
+  return parts.join(", ") || "a quiet landing";
+}
+
+// Action buttons depend on phase and place; main.js wires the clicks.
+export function renderActions(state, ui) {
+  const el = $("actions");
   const site = siteById(state.selected);
   const here = siteById(state.at);
-  const open = sectorUnlocked(state, site.sector);
-  const atSite = site.id === here.id;
-  const scanned = !!state.scanned[site.id];
-  const surveyed = !!state.surveyed[site.id];
-  const cost = jumpCost(here, site, state);
-  const wrap = $("actions");
-  wrap.innerHTML = "";
-  const add = (label, fn, opts = {}) => {
-    const b = document.createElement("button");
-    b.textContent = label;
-    if (opts.primary) b.className = "primary";
-    b.disabled = !!opts.disabled;
-    b.addEventListener("click", fn);
-    wrap.appendChild(b);
-    return b;
-  };
-  if (state.phase !== "chart") return;
-  if (!atSite) {
-    add(`▶ Launch to ${site.name}`, handlers.launch, { primary: true, disabled: !open || cost > state.fuel });
-    if (!scanned) add(`Scan (−1 probe)`, handlers.scan, { disabled: !open || state.probes <= 0 });
-    else add(`Scanned ✓`, () => {}, { disabled: true });
-  } else {
-    if (!surveyed) {
-      if (site.kind === "anomaly") add(`◉ Anomaly scan`, handlers.anomaly, { primary: true, disabled: state.probes <= 0 });
-      else add(`Survey ${site.name}`, handlers.survey, { primary: true });
-      if (!scanned) add(`Scan (−1 probe)`, handlers.scan, { disabled: state.probes <= 0 });
-    } else {
-      add(`✓ Charted`, () => {}, { disabled: true });
+  const buttons = [];
+  if (state.phase === "chart" && site) {
+    const route = routeInfo(state, site);
+    const known = state.scanned[site.id] || state.surveyed[site.id];
+    if (site.id !== state.at) {
+      buttons.push(`<button id="act-launch" class="primary" ${route.ok ? "" : "disabled"}>${route.wormhole ? "RIDE THE GYRE" : `LAUNCH → ${site.name}`}</button>`);
+      if (!known && sectorUnlocked(state, site.sector)) {
+        buttons.push(`<button id="act-scan" ${state.probes > 0 ? "" : "disabled"}>SCAN (1 probe)</button>`);
+      }
+    } else if (!state.surveyed[here.id]) {
+      if (here.kind === "anomaly") buttons.push(`<button id="act-anomaly" class="primary">BEGIN ANOMALY SCAN</button>`);
+      else if (here.kind === "vault" && state.starKeys < 3) buttons.push(`<button disabled>VAULT SEALED — ${state.starKeys}/3 STAR KEYS</button>`);
+      else buttons.push(`<button id="act-survey" class="primary">SURVEY ${here.name.toUpperCase()}</button>`);
     }
-    if (site.kind === "depot") {
-      const price = SECTORS[site.sector].samplePrice;
-      add(`Sell samples (${price}/case)`, () => handlers.trade("sell"), { disabled: state.samples <= 0 });
-      add(`Fuel +10 (${DEPOT_PRICES.fuel * 10} cr)`, () => handlers.trade("fuel"), { disabled: state.credits < DEPOT_PRICES.fuel * 10 });
-      add(`Hull +10 (${DEPOT_PRICES.hull * 10} cr)`, () => handlers.trade("hull"), { disabled: state.credits < DEPOT_PRICES.hull * 10 });
-      add(`Probe +1 (${DEPOT_PRICES.probe} cr)`, () => handlers.trade("probe"), { disabled: state.credits < DEPOT_PRICES.probe });
+    if (here.kind === "depot" && site.id === state.at) {
+      if (state.samples > 0) buttons.push(`<button id="act-sell" class="trade">SELL ${state.samples} SAMPLES (+${sellValue(state, here)} cr)</button>`);
+      for (const t of TRADE) {
+        buttons.push(`<button id="act-buy-${t.id}" class="trade" ${state.credits >= t.price ? "" : "disabled"}>${t.label} · ${t.price} cr</button>`);
+      }
+      for (const u of UPGRADES) {
+        if (!state.upgrades[u.id]) buttons.push(`<button id="act-up-${u.id}" class="trade" ${state.credits >= u.price ? "" : "disabled"}>${u.label} · ${u.price} cr</button>`);
+      }
     }
+  } else if (state.phase === "flight") {
+    buttons.push(`<button disabled>IN FLIGHT — hold mouse / W to thrust</button>`);
+  } else if (state.phase === "anomaly") {
+    buttons.push(`<button id="act-pulse" class="primary">PULSE (Space)</button>`);
+  } else if (state.phase === "survey") {
+    buttons.push(`<button disabled>SURVEYING…</button>`);
   }
+  el.innerHTML = buttons.join("");
+  if (ui && ui.onActionsRendered) ui.onActionsRendered();
 }
 
-export function showBanner(text, ms = 2600) {
+export function renderContracts(state) {
+  $("contracts").innerHTML = state.contracts.map((c) => {
+    const got = contractProgress(state, c);
+    return `<div class="contract-card">
+      <div class="c-title">${c.title}</div>
+      <div class="c-meta">${got}/${c.need} · <span class="c-reward">${c.rewardText}</span></div>
+      <div class="c-bar"><i style="width:${(got / c.need) * 100}%"></i></div>
+    </div>`;
+  }).join("");
+}
+
+export function renderLog(state) {
+  $("log").innerHTML = state.log.map((e) => `<li class="${e.kind}"><span class="sol">SOL ${e.sol}</span> ${e.text}</li>`).join("");
+}
+
+export function renderAll(state, ui) {
+  renderResources(state);
+  renderQuestBar(state);
+  renderSiteCard(state);
+  renderActions(state, ui);
+  renderContracts(state);
+  renderLog(state);
+}
+
+let bannerTimer = null;
+export function showBanner(text, sub = "") {
   const b = $("banner");
-  b.textContent = text;
+  b.innerHTML = sub ? `${text}<small>${sub}</small>` : text;
   b.classList.remove("hidden");
-  clearTimeout(showBanner._t);
-  showBanner._t = setTimeout(() => b.classList.add("hidden"), ms);
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => b.classList.add("hidden"), 3200);
 }
 
-export function showModal(html) {
-  $("modal-card").innerHTML = html;
+export function showEventModal(ev, onChoice) {
+  const card = $("modal-card");
+  card.innerHTML = `
+    <div class="m-kicker">${ev.kicker}</div>
+    <h2>${ev.title}</h2>
+    <p>${ev.body}</p>
+    <div class="m-choices">${ev.choices.map((c, i) => `<button data-choice="${i}"><b>${c.label}</b> — ${c.detail}</button>`).join("")}</div>`;
   $("modal").classList.remove("hidden");
+  card.querySelectorAll("[data-choice]").forEach((btn) => {
+    btn.addEventListener("click", () => { hideModal(); onChoice(Number(btn.dataset.choice)); });
+  });
 }
 
-export function hideModal() {
-  $("modal").classList.add("hidden");
+export function hideModal() { $("modal").classList.add("hidden"); }
+
+export function renderDebrief(state, ending, onRestart) {
+  const { total, lines } = finalScore(state);
+  const won = ending.kind === "win";
+  const grade = gradeFor(total, won);
+  const seals = honours(state);
+  const quests = questStates(state);
+  const card = $("modal-card");
+  card.innerHTML = `
+    <div class="m-kicker">EXPEDITION DEBRIEF · ${surveyedCount(state)}/24 SITES CHARTED</div>
+    <h2>${ending.title}</h2>
+    <div style="display:flex;gap:16px;align-items:center">
+      <div class="grade">${grade}</div>
+      <p>${ending.text}</p>
+    </div>
+    <div class="score-lines">
+      ${lines.map(([label, v]) => `<div><span>${label}</span><b>${v}</b></div>`).join("")}
+      <div class="total"><span>FINAL SCORE</span><span>${total}</span></div>
+    </div>
+    <div class="stat-grid">
+      <div><label>SITES</label><b>${surveyedCount(state)}/24</b></div>
+      <div><label>SAMPLES SOLD</label><b>${state.soldSamples}</b></div>
+      <div><label>CONTRACTS</label><b>${state.contractsDone}</b></div>
+      <div><label>JUMPS</label><b>${state.stats.jumps}</b></div>
+      <div><label>HULL STRIKES</label><b>${state.stats.hits}</b></div>
+      <div><label>SCANS</label><b>${state.stats.scans}</b></div>
+      <div><label>EVENTS MET</label><b>${state.stats.eventsSeen}</b></div>
+      <div><label>SOLS USED</label><b>${50 - state.sols}</b></div>
+    </div>
+    <div class="chain-recap">${quests.map((q, i) => `<span class="${q.done ? "done" : ""}">${q.done ? "✓" : "○"} ${i + 1}. ${q.title}</span>`).join(" &nbsp;·&nbsp; ")}</div>
+    <div class="honours">${seals.map((s) => `<span class="honour-chip ${s.earned ? "" : "missed"}">${s.label}</span>`).join("")}</div>
+    <button class="restart-btn" id="restart-btn">NEW EXPEDITION (R)</button>`;
+  $("modal").classList.remove("hidden");
+  $("restart-btn").addEventListener("click", onRestart);
 }

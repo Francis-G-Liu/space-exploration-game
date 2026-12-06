@@ -1,57 +1,63 @@
-// Arrival events: rolled when the ship reaches a site. Two priced choices each.
+// Chart events: small dilemmas that change the next move. Each choice
+// applies a delta and returns the log line that records what happened.
+
+import { applyDelta, rng } from "./state.js";
+import { SITES, sectorUnlocked } from "./sites.js";
 
 export const EVENTS = [
   {
-    id: "flare", title: "Solar flare",
-    text: "A flare front rolls over the ship. Shields drink power, or we ride it out on the hull.",
+    id: "flare", kicker: "SOLAR WEATHER", title: "A solar flare rolls toward us",
+    body: "The corona coughs out a wall of charged light. Ride it and the sails will drink; shelter behind the nearest rock and we lose a sol to the shadow.",
     choices: [
-      { label: "Burn fuel to shield (−8 fuel)", apply: { fuel: -8 }, outcome: "The flare breaks over the shields like surf. Fuel gauge dips; crew applauds." },
-      { label: "Ride it out (−8 hull)", apply: { hull: -8 }, outcome: "The hull ticks and pings as it cools. A few plates will need attention." },
+      { label: "Ride the flare", detail: "+18 fuel, −8 hull", apply(s) { applyDelta(s, { fuel: 18, hull: -8 }); return "We rode the flare on singing sails: +18 fuel, and the hull paint will never be the same (−8 hull)."; } },
+      { label: "Shelter in the shadow", detail: "−1 sol, crew rests +6 hull", apply(s) { applyDelta(s, { sols: -1, hull: 6 }); return "We sheltered in a rock's shadow for a sol. The crew patched seams and told stories (+6 hull)."; } },
     ],
   },
   {
-    id: "wreck", title: "Drifting wreck",
-    text: "A cargo pod tumbles past, beacon still blinking. Grappling it costs time and a little hull paint.",
+    id: "signal", kicker: "DISTRESS SIGNAL", title: "A beacon pulses off the lane",
+    body: "A cargo pod, tumbling and cold, still calling for help a century late. Boarding is quick work — if the pod is really empty.",
     choices: [
-      { label: "Grapple it (+3 samples, −4 hull)", apply: { samples: 3, hull: -4 }, outcome: "The pod holds sealed sample cases. The grapple scar is cosmetic. Mostly." },
-      { label: "Let it drift (+1 morale)", apply: { morale: 1 }, outcome: "We log its position for the next charter and fly on, unhurried." },
+      { label: "Board the pod", detail: "loot or trouble, coin-flip", apply(s) { if (rng(s) > 0.45) { applyDelta(s, { samples: 3, credits: 25 }); return "The pod held sealed sample cases and a cash box: +3 samples, +25 credits. The beacon finally rests."; } applyDelta(s, { hull: -10, samples: 1 }); return "A micrometeorite nest burst on the hull (−10). We still salvaged +1 sample from the wreckage."; } },
+      { label: "Log it and fly on", detail: "+1 probe from the beacon's battery", apply(s) { applyDelta(s, { probes: 1 }); return "We logged the pod for the guild and harvested its beacon battery: +1 probe."; } },
     ],
   },
   {
-    id: "storm", title: "Ion storm",
-    text: "Static crawls over the instruments. Push through on thrusters, or wait it out and lose a sol.",
+    id: "stowaway", kicker: "UNEXPECTED PASSENGER", title: "A cartographer was hiding in the hold",
+    body: "She charted half the Drift before her ship gave out, and she will trade her notes for passage and a modest fee.",
     choices: [
-      { label: "Push through (−10 fuel)", apply: { fuel: -10 }, outcome: "We shoulder through the static. The nav computer swears at us, then forgives us." },
-      { label: "Wait it out (−1 sol, +1 morale)", apply: { sols: -1, morale: 1 }, outcome: "Cards, tea, and a storm watched from the warm side of the glass." },
+      { label: "Pay her fee", detail: "−15 credits, reveals 3 sites", apply(s) { applyDelta(s, { credits: -15 }); const hidden = SITES.filter((x) => !s.scanned[x.id] && sectorUnlocked(s, x.sector)).slice(0, 3); for (const x of hidden) s.scanned[x.id] = true; return `Her notes are gold: ${hidden.map((x) => x.name).join(", ") || "nothing new"} revealed on the chart.`; } },
+      { label: "Drop her at the next depot", detail: "+20 credits reward", apply(s) { applyDelta(s, { credits: 20 }); return "The harbour guild pays a finder's fee for returned cartographers: +20 credits. She waved. Probably."; } },
     ],
   },
   {
-    id: "beacon", title: "Distress beacon",
-    text: "A prospector's beacon, weak but steady. Answering costs fuel; their gratitude might not be empty.",
+    id: "comet", kicker: "COMET CROSSING", title: "A comet sheds its tail across our lane",
+    body: "Pristine ice, glittering with rare salts. Chasing it burns fuel; the harvest could fill the hold.",
     choices: [
-      { label: "Answer it (−6 fuel, +2 probes)", apply: { fuel: -6, probes: 2 }, outcome: "We tow them clear. They insist on paying in probes. The reach looks after its own." },
-      { label: "Log and fly on (−1 morale)", apply: { morale: -1 }, outcome: "We log the beacon and fly on. The mess is quieter than usual tonight." },
+      { label: "Chase the comet", detail: "−12 fuel, +4 samples", apply(s) { applyDelta(s, { fuel: -12, samples: 4 }); return "We matched the comet's arc and netted its tail: +4 samples of comet ice."; } },
+      { label: "Watch it pass", detail: "the crew breathes easier, +4 hull care", apply(s) { applyDelta(s, { hull: 4 }); return "We watched the comet go. Some sols are for looking. The crew checked every seam twice (+4 hull)."; } },
     ],
   },
   {
-    id: "comet", title: "Comet tail",
-    text: "A comet's tail crosses our path, thick with ice and rare dust. Scooping it is slow, lovely work.",
+    id: "toll", kicker: "GYRE TOLL", title: "Wreckers demand a toll",
+    body: "Two patched cutters flank the lane, polite as tax collectors. Their price is small. Their aim, if refused, is not.",
     choices: [
-      { label: "Scoop the tail (+2 samples, +8 fuel)", apply: { samples: 2, fuel: 8 }, outcome: "Ice for the tanks, dust for the cases. The viewport sparkles for an hour." },
-      { label: "Photograph and pass (+1 morale)", apply: { morale: 1 }, outcome: "The crew crowds the viewport. Some things are worth more than cargo." },
+      { label: "Pay the toll", detail: "−20 credits", apply(s) { applyDelta(s, { credits: -20 }); return "We paid the gyre toll and got a receipt, stamped and everything. −20 credits."; } },
+      { label: "Run the lane", detail: "−12 hull, keep the credits", apply(s) { applyDelta(s, { hull: -12 }); return "We ran the lane through a hail of warning shots (−12 hull). The toll-keepers applauded. Probably."; } },
     ],
   },
   {
-    id: "engine", title: "A whisper in the engine",
-    text: "The chief engineer hears a new note in the drive. She can tune it now, or bank the parts for later.",
+    id: "nebula", kicker: "QUIET NEBULA", title: "The nebula is calm and warm",
+    body: "A pocket of still, sunlit gas. A sol spent drifting here would let the crew do deep repairs — but the charter clock ticks.",
     choices: [
-      { label: "Tune the drive (−20 credits, cheaper jumps)", apply: { credits: -20 }, upgrade: "engine", outcome: "The drive settles into a lower, thriftier hum. Long jumps will cost less from now on." },
-      { label: "Bank the parts (+10 hull)", apply: { hull: 10 }, outcome: "Spare plates go where the hull needed them most. The whisper can wait." },
+      { label: "Drift and repair", detail: "−1 sol, +14 hull", apply(s) { applyDelta(s, { sols: -1, hull: 14 }); return "A sol of deep repairs in warm stillness: +14 hull. The ship feels young again."; } },
+      { label: "Press on", detail: "+8 fuel scooped in passing", apply(s) { applyDelta(s, { fuel: 8 }); return "We skimmed the nebula's edge on the way through: +8 fuel, and no time lost."; } },
     ],
   },
 ];
 
-export function rollEvent(rng) {
-  if (rng() > 0.55) return null;
-  return EVENTS[Math.floor(rng() * EVENTS.length)];
+export function pickEvent(state) {
+  const pool = EVENTS.filter((e) => e.id !== state.lastEventId);
+  const ev = pool[Math.floor(rng(state) * pool.length)];
+  state.lastEventId = ev.id;
+  return ev;
 }

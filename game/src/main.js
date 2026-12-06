@@ -1,281 +1,432 @@
-// STARHOLLOW — main flow: chart planning, flight, survey, charter and endings.
+// STARLIGHT CARTOGRAPHER — boot, phase machine and every player action.
 
-import { SITES, siteById, sectorUnlocked, jumpCost, jumpSols } from "./sites.js";
-import { MISSIONS, activeMission } from "./missions.js";
-import { rollEvent } from "./events.js";
-import { newRun, rng, applyDelta, addLog, checkEnding, finalScore, surveyedCount } from "./state.js";
-import { makeStarfield } from "./render.js";
-import { drawChart, pickSite } from "./chart.js";
+import { SITES, siteById, sectorUnlocked, WORMHOLE_PAIR } from "./sites.js";
+import { newRun, rng, applyDelta, addLog, surveyedCount, checkEnding } from "./state.js";
+import { questStates, activeQuest, contractProgress, fillContracts } from "./missions.js";
+import { pickEvent } from "./events.js";
+import { drawChart, chartHitTest, routeInfo } from "./chart.js";
 import { startFlight, stepFlight, drawFlight } from "./flight.js";
-import { canScan, doScan, doSurvey, newAnomalyScan, stepAnomaly, pulseAnomaly, drawAnomaly, depotTrade } from "./survey.js";
-import { renderResources, renderMissions, renderLog, renderSiteCard, renderActions, showBanner, showModal, hideModal } from "./hud.js";
-import { bindInput, input } from "./input.js";
+import { startSurvey, stepSurvey, drawSurvey, surveyHaul, startAnomaly, stepAnomaly, pulseAnomaly, drawAnomaly, TRADE, UPGRADES, sellSamples } from "./survey.js";
+import { renderAll, renderTitleQuest, showBanner, showEventModal, hideModal, renderDebrief } from "./hud.js";
+import { makeStars } from "./scenes.js";
+import { makeInput, bindInput } from "./input.js";
 import { sfx } from "./audio.js";
-import { stageShot } from "./shots.js";
+import { applyShot } from "./shots.js";
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
-const stars = makeStarfield();
-let state = newRun(20261204);
-let flight = null;
-let anomaly = null;
-let lastTs = 0;
-let chartShipAngle = -Math.PI / 2;
+const params = new URLSearchParams(location.search);
+const seed = Number(params.get("seed") || 7);
+const shotName = params.get("shot");
 
-function refresh() {
-  renderResources(state);
-  renderMissions(state);
-  renderSiteCard(state);
-  renderActions(state, handlers);
-  renderLog(state);
-}
+let state = newRun(seed);
+let stars = makeStars(seed * 977 + 13, 240, canvas.width, canvas.height);
+let flight = null, survey = null, anomaly = null;
+let modalOpen = false, frozen = false, t = 0, lastTs = 0;
+const input = makeInput();
 
-function claimMissions() {
-  for (const m of MISSIONS) {
-    if (!state.missionsClaimed[m.id] && m.progress(state) >= m.need) {
-      state.missionsClaimed[m.id] = true;
-      applyDelta(state, m.reward);
-      addLog(state, `<b>Charter step complete — ${m.title}.</b> Reward: ${m.rewardText}.`, "find");
-      showBanner(`✦ ${m.title} complete`);
-      sfx.mission();
+const ui = { onActionsRendered: bindActionButtons };
+
+function render() { renderAll(state, ui); }
+
+// Claims every finished charter step and contract, paying rewards once.
+function claimProgress() {
+  for (const q of questStates(state)) {
+    if (q.done && !q.claimed) {
+      state.questsClaimed[q.id] = true;
+      applyDelta(state, q.reward);
+      if (q.starKey) state.starKeys = Math.min(3, state.starKeys + 1);
+      addLog(state, `CHARTER STEP COMPLETE — ${q.title}. ${q.rewardText}.`, "quest");
+      showBanner(`CHARTER: ${q.title.toUpperCase()}`, q.rewardText);
+      sfx.quest();
     }
   }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const c of [...state.contracts]) {
+      if (contractProgress(state, c) >= c.need) {
+        state.contracts = state.contracts.filter((x) => x.id !== c.id);
+        state.contractsDone += 1;
+        applyDelta(state, c.reward);
+        addLog(state, `CONTRACT FULFILLED — ${c.title}. ${c.rewardText}. The board draws a fresh offer.`, "quest");
+        showBanner("CONTRACT FULFILLED", `${c.title} · ${c.rewardText}`);
+        sfx.trade();
+        changed = true;
+      }
+    }
+  }
+  fillContracts(state);
 }
 
 function endIfNeeded() {
   const ending = checkEnding(state);
-  if (ending && !state.over) {
-    state.over = true;
-    state.ending = ending;
-    state.phase = "over";
-    sfx.setThrust(false);
-    const score = finalScore(state);
-    const finds = state.log.filter((e) => e.kind === "find").slice(0, 4)
-      .map((e) => `<li>${e.text}</li>`).join("");
-    showModal(`
-      <h2>${ending.title}</h2>
-      <p>${ending.text}</p>
-      <p class="score">${score} pts</p>
-      <p>${surveyedCount(state)}/21 sites charted · ${Object.keys(state.missionsClaimed).length}/6 charter steps · ${state.soldSamples} samples sold · ${state.sols} sols to spare</p>
-      <ul style="font-size:13px;line-height:1.6">${finds}</ul>
-      <div class="choices"><button id="again">▶ New expedition</button></div>`);
-    document.getElementById("again").addEventListener("click", () => {
-      hideModal();
-      state = newRun((Date.now() % 100000) + 7);
-      flight = null; anomaly = null;
-      brief();
-      refresh();
-    });
+  if (ending && !state.over) finishExpedition(ending);
+  return !!ending;
+}
+
+function finishExpedition(ending) {
+  const final = ending || checkEnding(state) || { kind: "win", title: "THE CROWN IS CHARTED", text: "First Light is on the chart and the charter is complete." };
+  state.over = true;
+  state.ending = final;
+  state.phase = "end";
+  modalOpen = true;
+  sfx.end(final.kind === "win");
+  render();
+  renderDebrief(state, final, newExpedition);
+}
+
+function maybeEvent(p) {
+  if (state.over || modalOpen || state.phase !== "chart") return;
+  if (rng(state) >= p) return;
+  const ev = pickEvent(state);
+  state.stats.eventsSeen += 1;
+  modalOpen = true;
+  sfx.event();
+  showEventModal(ev, (i) => {
+    const text = ev.choices[i].apply(state);
+    addLog(state, text, /−|lost|burst|hail/.test(text) ? "bad" : "find");
+    modalOpen = false;
+    claimProgress();
+    if (!endIfNeeded()) render();
+  });
+}
+
+function selectSite(id) {
+  if (!siteById(id)) return;
+  state.selected = id;
+  sfx.click();
+  render();
+}
+
+function scanSelected() {
+  const site = siteById(state.selected);
+  if (!site || state.phase !== "chart" || modalOpen) return;
+  if (state.scanned[site.id] || state.surveyed[site.id]) return;
+  if (!sectorUnlocked(state, site.sector)) return;
+  if (state.probes <= 0) { showBanner("NO PROBES LEFT", "Buy probes at a depot (8 cr) or survey a station."); return; }
+  state.probes -= 1;
+  state.stats.scans += 1;
+  state.scanned[site.id] = true;
+  sfx.scan();
+  let extra = "";
+  if (state.upgrades.scanner) {
+    const near = SITES.filter((s) => s.sector === site.sector && !state.scanned[s.id])
+      .sort((a, b) => Math.hypot(a.x - site.x, a.y - site.y) - Math.hypot(b.x - site.x, b.y - site.y))[0];
+    if (near) { state.scanned[near.id] = true; extra = ` Deep scanner also resolves ${near.name}.`; }
   }
+  addLog(state, `Probe away — ${site.name} resolved: ${site.lore}${extra}`, "find");
+  showBanner(`${site.name.toUpperCase()} SCANNED`, "Its haul is on the site card.");
+  claimProgress();
+  render();
 }
 
-function brief() {
-  addLog(state, `<b>Charter accepted.</b> Chart the Starhollow reach in 45 sols: survey the Shoals, ring the Widow's Bell for the drift key, hear Choir Static for the cinder cipher, and chart the First Ember. Fuel is range — sell samples further out for better prices.`);
-  showModal(`
-    <h2>✦ STARHOLLOW</h2>
-    <p>You command the <b>Kestrel of Hours</b>, a charting ship with 45 sols, thin tanks and a six-step charter. The reach holds <b>21 sites across 4 sectors</b> — but the Hollow Drift and the Crown of Cinders are locked behind keys you must earn.</p>
-    <p><b>Chart:</b> click a site to plot a route (the amber ring is your fuel range). <b>Scan</b> spends a probe to reveal yield and hazard. <b>Launch</b> flies the route — thrust with <b>W</b>, turn with <b>A/D</b>, drift is real, rocks are rude, and the solar wind pushes sideways.</p>
-    <p><b>Survey</b> sites to haul samples, fuel and keys. Samples sell for more the further out you carry them. Anomalies demand a timing scan: pulse when the ring crosses the band.</p>
-    <div class="choices"><button id="begin">▶ Begin the expedition</button></div>`);
-  document.getElementById("begin").addEventListener("click", hideModal);
-}
-
-const handlers = {
-  launch() {
-    if (state.phase !== "chart" || state.over) return;
-    const from = siteById(state.at);
-    const to = siteById(state.selected);
-    if (to.id === from.id || !sectorUnlocked(state, to.sector)) return;
-    const cost = jumpCost(from, to, state);
-    if (cost > state.fuel) { showBanner("Not enough fuel for that jump"); sfx.alarm(); return; }
-    state.fuel -= cost;
-    state.sols -= jumpSols(from, to);
-    flight = startFlight(state, from, to);
-    state.phase = "flight";
+function launchSelected() {
+  const site = siteById(state.selected);
+  if (!site || state.phase !== "chart" || modalOpen) return;
+  const route = routeInfo(state, site);
+  if (!route.ok) { showBanner("ROUTE REFUSED", route.reason); return; }
+  const from = siteById(state.at);
+  state.stats.jumps += 1;
+  if (route.wormhole) {
+    state.sols = Math.max(0, state.sols - 1);
+    state.at = WORMHOLE_PAIR[from.id];
+    state.selected = state.at;
     sfx.launch();
-    showBanner(`Jump plotted → ${to.name} (−${cost} fuel)`);
-    refresh();
-  },
-  scan() {
-    const site = siteById(state.selected);
-    if (!canScan(state, site)) { showBanner(state.probes <= 0 ? "No probes left" : "Cannot scan that site"); return; }
-    doScan(state, site);
-    sfx.scan();
-    showBanner(`Scan complete — ${site.name}`);
-    refresh();
-  },
-  survey() {
-    const site = siteById(state.at);
-    if (state.surveyed[site.id]) return;
-    doSurvey(state, site);
-    sfx.discover();
-    showBanner(`✦ Discovery — ${site.name}`);
-    claimMissions();
-    refresh();
-    endIfNeeded();
-  },
-  anomaly() {
-    const site = siteById(state.at);
-    if (site.kind !== "anomaly" || state.surveyed[site.id]) return;
-    if (state.probes <= 0) { showBanner("The anomaly scan needs a probe"); return; }
-    state.probes -= 1;
-    anomaly = newAnomalyScan(site);
-    state.phase = "anomaly";
-    sfx.scan();
-    refresh();
-  },
-  trade(action) {
-    const site = siteById(state.at);
-    const r = depotTrade(state, site, action);
-    if (r != null) { sfx.trade(); showBanner(action === "sell" ? `Sold for ${r} credits` : "Trade complete"); }
-    refresh();
-  },
-  cycle(dir) {
-    if (state.phase !== "chart") return;
-    const idx = SITES.findIndex((s) => s.id === state.selected);
-    state.selected = SITES[(idx + dir + SITES.length) % SITES.length].id;
-    refresh();
-  },
-  confirm() {
-    if (state.phase === "chart") {
-      const site = siteById(state.selected);
-      if (site.id === state.at) handlers.survey();
-      else handlers.launch();
-    }
-  },
-  scanKey() { if (state.phase === "chart") handlers.scan(); },
-  pulse() {
-    if (state.phase === "anomaly" && anomaly) {
-      const r = pulseAnomaly(anomaly);
-      sfx.pulse(r === "hit");
-      if (anomaly.done) finishAnomaly();
-    }
-  },
-  pointerDown() {},
-  tap(p) {
-    if (state.phase === "anomaly") { handlers.pulse(); return; }
-    if (state.phase !== "chart") return;
-    const site = pickSite(canvas, state, p.x, p.y);
-    if (site) { state.selected = site.id; refresh(); }
-  },
-};
-
-function finishAnomaly() {
-  if (!anomaly) return;
-  const site = anomaly.site;
-  const won = anomaly.won;
-  anomaly = null;
-  state.phase = "chart";
-  if (won) {
-    doSurvey(state, site, 2);
-    sfx.discover();
-    showBanner(`✦ Anomaly resolved — ${site.name}`);
-    claimMissions();
-  } else {
-    addLog(state, `<b>The signal slips away.</b> ${site.name} keeps its secret for now. A probe is gone; the static is patient.`, "bad");
-    sfx.alarm();
-    showBanner("The signal slips away…");
+    addLog(state, `We rode the gyre from ${from.name} to ${site.name} — a heartbeat of violet dark, and the reach folded shut behind us.`, "find");
+    showBanner(`ARRIVED — ${site.name.toUpperCase()}`, "The gyre carried us free.");
+    claimProgress();
+    if (!endIfNeeded()) { render(); maybeEvent(0.25); }
+    return;
   }
-  refresh();
-  endIfNeeded();
+  state.fuel -= route.fuel;
+  state.sols = Math.max(0, state.sols - route.sols);
+  flight = startFlight(state, from, site);
+  state.phase = "flight";
+  sfx.launch();
+  addLog(state, `Launched from ${from.name} toward ${site.name} (${route.fuel} fuel, ${route.sols} sol${route.sols > 1 ? "s" : ""}).`, "");
+  render();
 }
 
-function arrive() {
+function arriveFlight(overshot) {
   const to = flight.to;
-  const hits = flight.hits;
-  flight = null;
-  state.phase = "chart";
   state.at = to.id;
   state.selected = to.id;
-  sfx.setThrust(false);
+  state.phase = "chart";
+  if (overshot) {
+    applyDelta(state, { fuel: -4 });
+    addLog(state, `Overshot ${to.name} and burned back (−4 fuel). The arrival ring forgives, eventually.`, "bad");
+  } else {
+    addLog(state, `Arrived at ${to.name}. ${state.surveyed[to.id] ? "Already charted — the log remembers." : "Ready to survey."}`, "");
+  }
   sfx.arrive();
-  if (hits > 0) {
-    const dmg = hits * 4;
-    applyDelta(state, { hull: -dmg });
-    addLog(state, `<b>Arrival at ${to.name}</b> — ${hits} rock strike${hits > 1 ? "s" : ""} on the way in (−${dmg} hull).`, "bad");
-  } else {
-    addLog(state, `<b>Arrival at ${to.name}.</b> Clean approach, no strikes.`);
-  }
-  showBanner(`Arrived — ${to.name}`);
-  claimMissions();
-  refresh();
-  endIfNeeded();
-  if (!state.over) maybeEvent(to);
+  showBanner(`ARRIVED — ${to.name.toUpperCase()}`, state.surveyed[to.id] ? "Already surveyed" : "Survey it, or plot the next jump");
+  flight = null;
+  claimProgress();
+  if (!endIfNeeded()) { render(); maybeEvent(0.3); }
 }
 
-function maybeEvent(site) {
-  const ev = rollEvent(() => rng(state));
-  if (!ev) return;
-  showModal(`
-    <h2>${ev.title}</h2>
-    <p>${ev.text}</p>
-    <div class="choices">${ev.choices.map((c, i) => `<button data-i="${i}">${c.label}</button>`).join("")}</div>`);
-  for (const btn of document.querySelectorAll("#modal-card button")) {
-    btn.addEventListener("click", () => {
-      const c = ev.choices[Number(btn.dataset.i)];
-      applyDelta(state, c.apply);
-      if (c.upgrade) state.upgrades[c.upgrade] = true;
-      addLog(state, `<b>${ev.title}.</b> ${c.outcome}`);
-      hideModal();
-      claimMissions();
-      refresh();
-      endIfNeeded();
-    });
+function doSurvey() {
+  const here = siteById(state.at);
+  if (!here || state.phase !== "chart" || modalOpen || state.surveyed[here.id]) return;
+  if (here.kind === "anomaly") { beginAnomaly(false); return; }
+  if (here.kind === "vault" && state.starKeys < 3) {
+    showBanner("THE VAULT IS SEALED", `It opens to three star keys — you hold ${state.starKeys}. Finish charter steps 2, 4 and 6.`);
+    return;
+  }
+  survey = startSurvey(here);
+  state.phase = "survey";
+  sfx.scan();
+  render();
+}
+
+function completeSurvey() {
+  const site = survey.site;
+  const lines = surveyHaul(state, site);
+  survey = null;
+  state.phase = "chart";
+  sfx.survey();
+  showBanner(`SURVEYED — ${site.name.toUpperCase()}`, lines.join(" · "));
+  claimProgress();
+  if (!endIfNeeded()) { render(); maybeEvent(0.35); }
+}
+
+function beginAnomaly(staged) {
+  const here = siteById(state.at);
+  if (!here) return;
+  anomaly = startAnomaly(state, here);
+  if (staged) { anomaly.hits = 2; anomaly.ring = 0.67; }
+  state.phase = "anomaly";
+  sfx.scan();
+  render();
+}
+
+function pulse() {
+  if (state.phase !== "anomaly" || !anomaly) return;
+  const r = pulseAnomaly(anomaly);
+  if (r === "hit") { sfx.pulseHit(); showBanner(`PULSE ${anomaly.hits}/3 LOCKED`, "The chord is resolving…"); }
+  else if (r === "miss") { sfx.pulseMiss(); }
+  else if (r === "done") {
+    const site = anomaly.site;
+    const lines = surveyHaul(state, site);
+    anomaly = null;
+    state.phase = "chart";
+    sfx.survey();
+    showBanner(`ANOMALY RESOLVED — ${site.name.toUpperCase()}`, lines.join(" · "));
+    claimProgress();
+    if (!endIfNeeded()) { render(); maybeEvent(0.3); }
+    return;
+  } else if (r === "failed") {
+    anomaly = null;
+    state.phase = "chart";
+    applyDelta(state, { hull: -8 });
+    addLog(state, "The anomaly scan collapsed in static (−8 hull). The chord is still there, waiting for a steadier hand.", "bad");
+    sfx.pulseMiss();
+    if (!endIfNeeded()) render();
+    return;
+  }
+  render();
+}
+
+function depotSell() {
+  const here = siteById(state.at);
+  if (!here || here.kind !== "depot" || state.samples <= 0) return;
+  const gain = sellSamples(state, here);
+  sfx.trade();
+  showBanner(`SOLD — +${gain} CREDITS`, "Samples pay more the further out you carry them.");
+  claimProgress();
+  if (!endIfNeeded()) render();
+}
+
+function depotBuy(id) {
+  const t = TRADE.find((x) => x.id === id);
+  if (!t || state.credits < t.price) return;
+  state.credits -= t.price;
+  applyDelta(state, t.delta);
+  sfx.trade();
+  addLog(state, `Depot trade: ${t.label.toLowerCase()} for ${t.price} credits.`, "");
+  render();
+}
+
+function depotUpgrade(id) {
+  const u = UPGRADES.find((x) => x.id === id);
+  if (!u || state.upgrades[id] || state.credits < u.price) return;
+  state.credits -= u.price;
+  state.upgrades[id] = true;
+  sfx.quest();
+  addLog(state, `Fitted: ${u.label}. The Lumen feels it at once.`, "quest");
+  showBanner("UPGRADE FITTED", u.label);
+  render();
+}
+
+function bindActionButtons() {
+  const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
+  bind("act-launch", launchSelected);
+  bind("act-scan", scanSelected);
+  bind("act-survey", doSurvey);
+  bind("act-anomaly", () => beginAnomaly(false));
+  bind("act-pulse", pulse);
+  bind("act-sell", depotSell);
+  for (const tr of TRADE) bind(`act-buy-${tr.id}`, () => depotBuy(tr.id));
+  for (const u of UPGRADES) bind(`act-up-${u.id}`, () => depotUpgrade(u.id));
+}
+
+function begin() {
+  if (state.phase !== "title") return;
+  state.phase = "chart";
+  document.getElementById("title-screen").classList.add("hidden");
+  sfx.launch();
+  const active = activeQuest(state);
+  if (active) showBanner(`CHARTER ${active.index + 1}/7 — ${active.title.toUpperCase()}`, active.goal);
+  render();
+}
+
+function newExpedition() {
+  state = newRun((seed + Math.floor(Math.random() * 9000) + 1) >>> 0);
+  flight = null; survey = null; anomaly = null; modalOpen = false;
+  hideModal();
+  document.getElementById("title-screen").classList.add("hidden");
+  state.phase = "chart";
+  fillContracts(state);
+  addLog(state, "A new charter is sealed: chart 24 sites, complete the 7-step charter, and bring home the First Light.", "quest");
+  api.state = state;
+  render();
+}
+
+function cycleSite() {
+  const open = SITES.filter((s) => sectorUnlocked(state, s.sector));
+  const idx = open.findIndex((s) => s.id === state.selected);
+  selectSite(open[(idx + 1) % open.length].id);
+}
+
+function onKey(code) {
+  if (code === "KeyR") { newExpedition(); return; }
+  if (modalOpen) return;
+  if (state.phase === "title") {
+    if (code === "Enter" || code === "Space") begin();
+    return;
+  }
+  if (code === "Tab") { cycleSite(); return; }
+  if (code === "KeyS") { scanSelected(); return; }
+  if (code === "Space") {
+    if (state.phase === "anomaly") pulse();
+    else if (state.phase === "chart" && state.selected === state.at) doSurvey();
+    return;
+  }
+  if (code === "Enter") {
+    if (state.phase === "chart") {
+      if (state.selected === state.at) doSurvey();
+      else launchSelected();
+    } else if (state.phase === "anomaly") pulse();
   }
 }
 
-function frame(ts) {
-  requestAnimationFrame(frame);
-  const dt = Math.min(0.05, lastTs ? (ts - lastTs) / 1000 : 0.016);
-  lastTs = ts;
-  const t = ts / 1000;
+function onPointerDown(x, y) {
+  if (modalOpen) return;
+  if (state.phase === "chart") {
+    const hit = chartHitTest(state, x, y);
+    if (hit) {
+      if (hit.id === state.selected && hit.id !== state.at) launchSelected();
+      else if (hit.id === state.at) doSurvey();
+      else selectSite(hit.id);
+    }
+  } else if (state.phase === "anomaly") {
+    pulse();
+  }
+}
+
+function onPointerMove(x, y) {
+  if (state.phase === "flight" && flight && input.pointerDown) {
+    const camX = Math.max(0, Math.min(flight.lane - canvas.width + 120, flight.x - 300));
+    input.steer = Math.atan2(y - flight.y, x - (flight.x - camX));
+  }
+}
+
+function step(dt) {
+  if (modalOpen || state.over) return;
   if (state.phase === "flight" && flight) {
-    const ev = stepFlight(flight, dt, input);
-    sfx.setThrust(!!input.thrust);
-    if (ev === "hit") { sfx.hit(); showBanner("⚠ Hull strike!", 900); }
-    if (ev === "arrived") arrive();
-    else if (ev === "overshot") {
-      flight = null; state.phase = "chart"; sfx.setThrust(false);
-      addLog(state, `<b>Overshot the arrival ring.</b> The Kestrel loops back, tanks lighter and pride dented (−6 fuel).`, "bad");
-      applyDelta(state, { fuel: -6 });
-      refresh(); endIfNeeded();
-    }
-    if (flight) drawFlight(ctx, state, flight, stars, t);
+    if (input.pointerDown) onPointerMove(input.pointerX, input.pointerY);
+    const r = stepFlight(flight, dt, input);
+    if (r === "hit") {
+      const dmg = state.upgrades.plating ? 3 : 6;
+      applyDelta(state, { hull: -dmg });
+      state.stats.hits += 1;
+      sfx.hit();
+      showBanner("HULL STRIKE", `Asteroid impact −${dmg} hull. Steer clear of the rocks.`);
+      render();
+      endIfNeeded();
+    } else if (r === "arrived") arriveFlight(false);
+    else if (r === "overshot") arriveFlight(true);
+  } else if (state.phase === "survey" && survey) {
+    if (stepSurvey(survey, dt) === "done") completeSurvey();
   } else if (state.phase === "anomaly" && anomaly) {
-    stepAnomaly(anomaly, dt);
-    drawAnomaly(ctx, state, anomaly, t);
-    if (anomaly.done && !anomaly.finishing) {
-      anomaly.finishing = true;
-      setTimeout(finishAnomaly, 650);
+    const r = stepAnomaly(anomaly, dt);
+    if (r === "miss") { sfx.pulseMiss(); render(); }
+    else if (r === "failed") {
+      anomaly = null;
+      state.phase = "chart";
+      applyDelta(state, { hull: -8 });
+      addLog(state, "The anomaly scan collapsed in static (−8 hull). The chord is still there, waiting for a steadier hand.", "bad");
+      sfx.pulseMiss();
+      if (!endIfNeeded()) render();
     }
-  } else {
-    drawChart(ctx, state, stars, t);
   }
 }
 
-// Touch action button label follows the phase.
-setInterval(() => {
-  const b = document.getElementById("tp-action");
-  if (b) b.textContent = state.phase === "anomaly" ? "PULSE" : state.phase === "flight" ? "·" : "SCAN";
-}, 400);
-
-bindInput(canvas, handlers);
-const shot = new URLSearchParams(location.search).get("shot");
-if (shot) {
-  stageShot(shot, { get state() { return state; }, set state(v) { state = v; },
-    get flight() { return flight; }, set flight(v) { flight = v; },
-    get anomaly() { return anomaly; }, set anomaly(v) { anomaly = v; },
-    refresh, claimMissions, endIfNeeded });
-} else {
-  brief();
+function draw() {
+  if (state.phase === "flight" && flight) drawFlight(ctx, state, flight, stars, t);
+  else if (state.phase === "survey" && survey) drawSurvey(ctx, state, survey, t);
+  else if (state.phase === "anomaly" && anomaly) drawAnomaly(ctx, state, anomaly, stars, t);
+  else drawChart(ctx, state, stars, t);
 }
-refresh();
-requestAnimationFrame(frame);
 
-// Test hooks for the screenshot/verification harness.
-window.__starhollow = {
-  get state() { return state; },
+// Fixed-step simulation: physics advances in 1/60s slices however slow the
+// display runs, so flight and timers keep real time even at a few fps.
+const STEP = 1 / 60;
+let acc = 0;
+function loop(ts) {
+  const dt = Math.min(0.3, lastTs ? (ts - lastTs) / 1000 : 0.016);
+  lastTs = ts;
+  if (!frozen) {
+    t += dt;
+    acc += dt;
+    let n = 0;
+    while (acc >= STEP && n < 20) { step(STEP); acc -= STEP; n += 1; }
+    if (n >= 20) acc = 0;
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ---- boot ----
+fillContracts(state);
+addLog(state, "Charter sealed: chart 24 sites in 50 sols, complete the 7-step charter, and bring home the First Light.", "quest");
+addLog(state, "Vesper Prime is plotted. The amber ring is our fuel range; the teal ring still reaches a depot.", "");
+renderTitleQuest(state);
+render();
+document.getElementById("begin-btn").addEventListener("click", begin);
+bindInput(canvas, input, { onKey, onPointerDown, onPointerMove });
+
+const api = {
+  state,
+  selectSite, scanSelected, launchSelected, doSurvey, pulse,
+  claimProgress, beginAnomaly, finishExpedition, newExpedition, begin,
+  surveyedCount: () => surveyedCount(state),
+  questState: () => {
+    const active = activeQuest(state);
+    return { current: active ? active.index + 1 : 8, done: Object.keys(state.questsClaimed).length };
+  },
+  freezeFrame: () => { frozen = true; draw(); },
   get flight() { return flight; },
   get anomaly() { return anomaly; },
-  handlers, siteById,
 };
+window.__cartographer = api;
+
+if (shotName) {
+  applyShot(state, shotName, api);
+  if (shotName !== "cover") document.getElementById("title-screen").classList.add("hidden");
+  renderTitleQuest(state);
+  render();
+}
+
+requestAnimationFrame(loop);

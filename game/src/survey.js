@@ -1,159 +1,172 @@
-// Scan, survey, anomaly minigame and depot trade.
+// Surveying: the landing sweep, the anomaly pulse scan, and depot trade.
 
-import { SECTORS } from "./sites.js";
 import { applyDelta, addLog } from "./state.js";
+import { drawSurfaceScene, drawSiteGlyph, drawStarfield, drawNebula } from "./scenes.js";
+import { SECTORS } from "./sites.js";
 
-export const DEPOT_PRICES = { fuel: 2, hull: 3, probe: 12 };
+// ---- Survey sweep: a 1.4s landing scan, then the haul lands in the log ----
 
-export function canScan(state, site) {
-  return !state.scanned[site.id] && state.probes > 0 && sectorOpen(state, site);
+export function startSurvey(site) {
+  return { site, progress: 0, done: false };
 }
 
-export function sectorOpen(state, site) {
-  if (site.sector <= 1) return true;
-  if (site.sector === 2) return state.keys.driftKey;
-  return state.keys.cinderCipher;
+export function stepSurvey(sv, dt) {
+  sv.progress = Math.min(1, sv.progress + dt / 1.4);
+  if (sv.progress >= 1 && !sv.done) { sv.done = true; return "done"; }
+  return null;
 }
 
-export function doScan(state, site) {
-  state.probes -= 1;
-  state.scanned[site.id] = true;
-  addLog(state, `<b>Scan — ${site.name}.</b> ${scanReport(site)}`, "find");
-  return scanReport(site);
+export function drawSurvey(ctx, state, sv, t) {
+  drawSurfaceScene(ctx, sv.site, t, sv.progress);
+  const w = ctx.canvas.width;
+  ctx.fillStyle = "rgba(10,16,40,0.88)";
+  ctx.fillRect(12, 12, 380, 56);
+  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(12, 12, 380, 56);
+  ctx.fillStyle = "#e8ecf7"; ctx.font = "700 14px sans-serif";
+  ctx.fillText(`SURVEYING ${sv.site.name.toUpperCase()}`, 22, 35);
+  ctx.fillStyle = "#9aa7c7"; ctx.font = "11.5px sans-serif";
+  ctx.fillText(sv.progress < 1 ? "sweeping the surface…" : "survey complete", 22, 54);
+  ctx.fillStyle = "#0a0f22"; ctx.fillRect(12, ctx.canvas.height - 24, w - 24, 10);
+  ctx.fillStyle = "#ffd97a"; ctx.fillRect(12, ctx.canvas.height - 24, (w - 24) * sv.progress, 10);
+  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(12, ctx.canvas.height - 24, w - 24, 10);
 }
 
-export function scanReport(site) {
-  const parts = [];
+// Applies a site's yield (and gate key) and returns readable haul lines.
+export function surveyHaul(state, site) {
+  const lines = [];
   const y = site.yield || {};
-  if (y.samples) parts.push(`${y.samples} sample cases`);
-  if (y.fuel) parts.push(`${y.fuel} fuel`);
-  if (y.probes) parts.push(`${y.probes} probes`);
-  if (y.credits) parts.push(`${y.credits} credits`);
-  if (y.hull) parts.push(`hull material (+${y.hull})`);
-  if (site.key === "driftKey") parts.push("the DRIFT KEY");
-  if (site.key === "cinderCipher") parts.push("the CINDER CIPHER (win the anomaly scan)");
-  const hazardWord = ["calm approach", "light rocks", "dense rocks", "brutal rocks"][site.hazard];
-  return `Yield: ${parts.join(", ") || "a quiet harbour"}. Approach: ${hazardWord}.`;
-}
-
-export function doSurvey(state, site, bonus = 0) {
+  const delta = {};
+  if (y.samples) { delta.samples = y.samples; lines.push(`+${y.samples} sample cases`); }
+  if (y.fuel) { delta.fuel = y.fuel; lines.push(`+${y.fuel} fuel`); }
+  if (y.probes) { delta.probes = y.probes; lines.push(`+${y.probes} probes`); }
+  if (y.hull) { delta.hull = y.hull; lines.push(`+${y.hull} hull patched`); }
+  if (y.credits) { delta.credits = y.credits; lines.push(`+${y.credits} credits`); }
+  applyDelta(state, delta);
+  if (site.key === "driftKey" && !state.keys.driftKey) {
+    state.keys.driftKey = true;
+    lines.push("DRIFT KEY — the Hollow Drift is open");
+  }
+  if (site.key === "cinderCipher" && !state.keys.cinderCipher) {
+    state.keys.cinderCipher = true;
+    lines.push("CINDER CIPHER — the Crown of Cinders is open");
+  }
   state.surveyed[site.id] = true;
   state.scanned[site.id] = true;
-  const y = { ...(site.yield || {}) };
-  if (bonus > 0 && y.samples) y.samples += bonus;
-  // A crew in high spirits works fast: morale 5+ hauls one extra sample case.
-  let moraleNote = "";
-  if (state.morale >= 5 && y.samples) {
-    y.samples += 1;
-    moraleNote = " The crew, in high spirits, packs one extra case for luck.";
+  state.stats.surveys += 1;
+  addLog(state, `${site.find} (${lines.join(", ")})`, "find");
+  return lines;
+}
+
+// ---- Anomaly pulse scan: stop the expanding ring in the bright band ×3 ----
+
+export function startAnomaly(state, site) {
+  return {
+    site, ring: 0, speed: 0.55, hits: 0, misses: 0,
+    bandLo: 0.55, bandHi: state.upgrades.scanner ? 0.88 : 0.8,
+    flash: 0, flashKind: "", done: false, failed: false,
+  };
+}
+
+export function stepAnomaly(a, dt) {
+  a.flash = Math.max(0, a.flash - dt * 2);
+  a.ring += a.speed * dt;
+  if (a.ring > 1.12) {
+    a.ring = 0;
+    a.misses += 1;
+    a.flash = 1; a.flashKind = "miss";
+    if (a.misses >= 5) { a.failed = true; a.done = true; return "failed"; }
+    return "miss";
   }
-  applyDelta(state, y);
-  if (site.key === "driftKey") state.keys.driftKey = true;
-  if (site.key === "cinderCipher") state.keys.cinderCipher = true;
-  const gains = Object.entries(y).map(([k, v]) => `+${v} ${k}`).join(", ");
-  addLog(state, `<b>Discovery — ${site.name}.</b> ${site.find}${moraleNote}${gains ? ` <b>[${gains}]</b>` : ""}`, "find");
-  if (site.key === "driftKey") addLog(state, `<b>The Hollow Drift is open.</b> The drift key turns in a lock that is mostly metaphor, and entirely real.`, "find");
-  if (site.key === "cinderCipher") addLog(state, `<b>The Crown of Cinders is open.</b> The cipher sings the gate awake.`, "find");
-  return y;
+  return null;
 }
 
-// Anomaly scan minigame: a ring expands; stop it inside the target band.
-// Three good stops resolve the anomaly; each miss costs nothing but nerve.
-export function newAnomalyScan(site) {
-  return { site, ring: 0, speed: 0.55, hits: 0, misses: 0, band: [0.62, 0.8], done: false, won: false, flash: 0 };
-}
-
-export function stepAnomaly(scan, dt) {
-  if (scan.done) return;
-  scan.ring += scan.speed * dt;
-  scan.flash = Math.max(0, scan.flash - dt * 2);
-  if (scan.ring > 1.05) {
-    scan.ring = 0;
-    scan.misses += 1;
-    scan.flash = 1;
-    if (scan.misses >= 3) { scan.done = true; scan.won = false; }
-  }
-}
-
-export function pulseAnomaly(scan) {
-  if (scan.done) return null;
-  const inBand = scan.ring >= scan.band[0] && scan.ring <= scan.band[1];
-  if (inBand) {
-    scan.hits += 1;
-    scan.flash = 1;
-    scan.ring = 0;
-    scan.speed += 0.16;
-    scan.band = [0.6 + scan.hits * 0.03, 0.78 + scan.hits * 0.02];
-    if (scan.hits >= 3) { scan.done = true; scan.won = true; }
+export function pulseAnomaly(a) {
+  if (a.ring >= a.bandLo && a.ring <= a.bandHi) {
+    a.hits += 1;
+    a.flash = 1; a.flashKind = "hit";
+    a.ring = 0;
+    a.speed += 0.12;
+    if (a.hits >= 3) { a.done = true; return "done"; }
     return "hit";
   }
-  scan.misses += 1;
-  scan.flash = 1;
-  scan.ring = 0;
-  if (scan.misses >= 3) { scan.done = true; scan.won = false; }
+  a.misses += 1;
+  a.flash = 1; a.flashKind = "miss";
+  a.ring = 0;
+  if (a.misses >= 5) { a.failed = true; a.done = true; return "failed"; }
   return "miss";
 }
 
-export function drawAnomaly(ctx, state, scan, t) {
-  const cx = ctx.canvas.width / 2, cy = ctx.canvas.height / 2 - 20;
-  ctx.fillStyle = "rgba(5,8,26,0.92)";
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#ff7d9c"; ctx.font = "bold 20px sans-serif";
-  ctx.fillText(`ANOMALY SCAN — ${scan.site.name}`, cx, 74);
-  ctx.fillStyle = "#cdd6f2"; ctx.font = "13px sans-serif";
-  ctx.fillText("Press SPACE / tap PULSE when the ring crosses the bright band. Three locks resolve the anomaly.", cx, 98);
-  // Target band.
-  const R = 190;
-  ctx.strokeStyle = "rgba(255,125,156,0.25)"; ctx.lineWidth = 26;
-  ctx.beginPath(); ctx.arc(cx, cy, R * ((scan.band[0] + scan.band[1]) / 2), 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = "#ff7d9c"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(cx, cy, R * scan.band[0], 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx, cy, R * scan.band[1], 0, Math.PI * 2); ctx.stroke();
-  // Expanding ring.
-  const rr = R * scan.ring;
-  ctx.strokeStyle = scan.flash > 0.4 ? "#ffffff" : "#57e6c9"; ctx.lineWidth = 3.4;
-  ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2); ctx.fill();
-  // Pips.
-  ctx.font = "bold 15px sans-serif";
-  ctx.fillStyle = "#57e6c9";
-  ctx.fillText(`locks ${"●".repeat(scan.hits)}${"○".repeat(3 - scan.hits)}`, cx - 90, cy + R + 46);
-  ctx.fillStyle = "#ff7d9c";
-  ctx.fillText(`misses ${"●".repeat(scan.misses)}${"○".repeat(Math.max(0, 3 - scan.misses))}`, cx + 90, cy + R + 46);
-  if (scan.done) {
-    ctx.fillStyle = scan.won ? "#57e6c9" : "#ffb3c2";
-    ctx.font = "bold 22px sans-serif";
-    ctx.fillText(scan.won ? "ANOMALY RESOLVED" : "THE SIGNAL SLIPS AWAY", cx, cy + R + 86);
+export function drawAnomaly(ctx, state, a, stars, t) {
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  ctx.fillStyle = "#05070f"; ctx.fillRect(0, 0, w, h);
+  drawStarfield(ctx, stars, t);
+  drawNebula(ctx, a.site.sector, w / 2, h / 2, 340, t);
+  const cx = w / 2, cy = h / 2 - 10;
+  const c = SECTORS[a.site.sector];
+  // The anomaly itself, large.
+  drawSiteGlyph(ctx, a.site, cx, cy, 92, state, t);
+  // Bright band + expanding pulse ring.
+  const maxR = 190;
+  ctx.strokeStyle = "rgba(255,217,122,0.95)"; ctx.lineWidth = 16;
+  ctx.beginPath(); ctx.arc(cx, cy, maxR * ((a.bandLo + a.bandHi) / 2), 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,217,122,0.25)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, cy, maxR * a.bandLo, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, maxR * a.bandHi, 0, Math.PI * 2); ctx.stroke();
+  const inBand = a.ring >= a.bandLo && a.ring <= a.bandHi;
+  ctx.strokeStyle = inBand ? "#57e6c9" : "#e8ecf7"; ctx.lineWidth = 3.4;
+  ctx.beginPath(); ctx.arc(cx, cy, Math.max(4, maxR * a.ring), 0, Math.PI * 2); ctx.stroke();
+  if (a.flash > 0) {
+    ctx.fillStyle = a.flashKind === "hit" ? `rgba(87,230,201,${a.flash * 0.14})` : `rgba(255,84,112,${a.flash * 0.14})`;
+    ctx.fillRect(0, 0, w, h);
   }
-  ctx.textAlign = "left";
+  // HUD.
+  ctx.fillStyle = "rgba(10,16,40,0.9)";
+  ctx.fillRect(12, 12, 430, 66);
+  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(12, 12, 430, 66);
+  ctx.fillStyle = "#e8ecf7"; ctx.font = "700 14px sans-serif";
+  ctx.fillText(`ANOMALY SCAN — ${a.site.name.toUpperCase()}`, 22, 36);
+  ctx.font = "12px sans-serif"; ctx.fillStyle = "#9aa7c7";
+  ctx.fillText(`Press SPACE / click when the ring crosses the gold band`, 22, 56);
+  ctx.fillStyle = "#ffd97a"; ctx.font = "800 15px sans-serif";
+  ctx.fillText(`PULSE ${a.hits}/3`, 22, 74);
+  ctx.fillStyle = "#ff8fa5"; ctx.font = "700 12px sans-serif";
+  ctx.fillText(`misses ${a.misses}/5`, 120, 74);
+  ctx.fillStyle = "rgba(10,16,40,0.9)";
+  ctx.fillRect(w - 272, 12, 260, 66);
+  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(w - 272, 12, 260, 66);
+  ctx.fillStyle = c.color; ctx.font = "700 12px sans-serif";
+  ctx.fillText(a.site.key === "cinderCipher" ? "prize: the CINDER CIPHER" : "prize: anomaly samples", w - 260, 36);
+  ctx.fillStyle = "#9aa7c7"; ctx.font = "11.5px sans-serif";
+  ctx.fillText("three clean pulses resolve the chord", w - 260, 56);
 }
 
-export function depotTrade(state, site, action) {
+// ---- Depot trade: prices, upgrades and sample selling ----
+
+export const TRADE = [
+  { id: "fuel", label: "Buy 20 fuel", price: 12, delta: { fuel: 20 } },
+  { id: "hull", label: "Patch hull +25", price: 20, delta: { hull: 25 } },
+  { id: "probe", label: "Buy 1 probe", price: 8, delta: { probes: 1 } },
+];
+
+export const UPGRADES = [
+  { id: "engine", label: "Ion engine — jumps cost 30% less fuel", price: 90 },
+  { id: "plating", label: "Aegis plating — +40 hull cap, strikes halved", price: 80 },
+  { id: "scanner", label: "Deep scanner — scans reveal 2 sites, wider pulse band", price: 70 },
+  { id: "tanks", label: "Long tanks — +40 fuel cap", price: 75 },
+];
+
+export function sellValue(state, site) {
+  return state.samples * SECTORS[site.sector].samplePrice;
+}
+
+export function sellSamples(state, site) {
   const price = SECTORS[site.sector].samplePrice;
-  if (action === "sell") {
-    if (state.samples <= 0) return null;
-    const gain = state.samples * price;
-    state.soldSamples += state.samples;
-    addLog(state, `<b>Sold ${state.samples} sample cases</b> at ${site.name} for ${gain} credits (${price}/case in ${SECTORS[site.sector].name}).`);
-    state.credits += gain;
-    state.samples = 0;
-    return gain;
-  }
-  if (action === "fuel" && state.credits >= DEPOT_PRICES.fuel * 10) {
-    state.credits -= DEPOT_PRICES.fuel * 10; state.fuel = Math.min(120, state.fuel + 10);
-    addLog(state, `Bought 10 fuel at ${site.name}.`);
-    return 10;
-  }
-  if (action === "hull" && state.credits >= DEPOT_PRICES.hull * 10) {
-    state.credits -= DEPOT_PRICES.hull * 10; state.hull = Math.min(100, state.hull + 10);
-    addLog(state, `Hull patched +10 at ${site.name}.`);
-    return 10;
-  }
-  if (action === "probe" && state.credits >= DEPOT_PRICES.probe) {
-    state.credits -= DEPOT_PRICES.probe; state.probes = Math.min(12, state.probes + 1);
-    addLog(state, `Bought 1 probe at ${site.name}.`);
-    return 1;
-  }
-  return null;
+  const n = state.samples;
+  const gain = n * price;
+  state.samples = 0;
+  state.credits += gain;
+  state.soldSamples += n;
+  state.stats.bestSale = Math.max(state.stats.bestSale, gain);
+  addLog(state, `Sold ${n} sample cases at ${site.name} for ${gain} credits (${price} cr each — further out pays more).`, "find");
+  return gain;
 }

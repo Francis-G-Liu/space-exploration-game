@@ -1,128 +1,180 @@
-// The star chart: sector bands, fuel-range ring, plotted route and site picking.
+// The star chart: sector nebulae, fuel range rings, routes and site glyphs.
 
-import { SITES, SECTORS, siteById, sectorUnlocked, jumpCost, jumpSols } from "./sites.js";
-import { drawBackdrop, drawShip, drawSiteGlyph, WORLD } from "./render.js";
+import { SITES, SECTORS, siteById, sectorUnlocked, gateHint, jumpCost, jumpSols, reachRadius, nearestDepotCost, wormholeReady, WORMHOLE_PAIR } from "./sites.js";
+import { drawStarfield, drawNebula, drawSiteGlyph, drawShip } from "./scenes.js";
 
-export const CHART_VIEW = { w: 960, h: 600 };
+export const WORLD = { w: 1600, h: 1000 };
+export const SCALE = 0.6; // 1600x1000 world -> 960x600 canvas
 
-export function chartScale(canvas) {
-  return Math.min(canvas.width / WORLD.w, canvas.height / WORLD.h);
+export function toCanvas(x, y) { return [x * SCALE, y * SCALE]; }
+
+export function routeInfo(state, site) {
+  const from = siteById(state.at);
+  if (!site || site.id === state.at) return { ok: false, here: true, fuel: 0, sols: 0, hazard: site ? site.hazard : 0, reason: "You are here." };
+  if (!sectorUnlocked(state, site.sector)) return { ok: false, fuel: 0, sols: 0, hazard: site.hazard, reason: gateHint(site.sector) };
+  if (WORMHOLE_PAIR[state.at] === site.id && wormholeReady(state, from)) {
+    return { ok: true, wormhole: true, fuel: 0, sols: 1, hazard: 1, reason: "Ride the gyre — free, 1 sol." };
+  }
+  const fuel = jumpCost(from, site, state);
+  const sols = jumpSols(from, site);
+  if (fuel > state.fuel) return { ok: false, fuel, sols, hazard: site.hazard, reason: `Needs ${fuel} fuel — tanks hold ${state.fuel}. Refuel at a depot.` };
+  if (sols > state.sols) return { ok: false, fuel, sols, hazard: site.hazard, reason: `Needs ${sols} sols — only ${state.sols} left on the charter.` };
+  return { ok: true, fuel, sols, hazard: site.hazard, reason: "" };
 }
 
-export function worldToChart(canvas, wx, wy) {
-  const s = chartScale(canvas);
-  const ox = (canvas.width - WORLD.w * s) / 2;
-  const oy = (canvas.height - WORLD.h * s) / 2;
-  return { x: ox + wx * s, y: oy + wy * s, s };
-}
-
-export function pickSite(canvas, state, px, py) {
+export function chartHitTest(state, px, py) {
   let best = null, bestD = 30;
-  for (const site of SITES) {
-    const p = worldToChart(canvas, site.x, site.y);
-    const d = Math.hypot(p.x - px, p.y - py);
-    if (d < bestD) { bestD = d; best = site; }
+  for (const s of SITES) {
+    const [cx, cy] = toCanvas(s.x, s.y);
+    const d = Math.hypot(cx - px, cy - py);
+    if (d < bestD) { bestD = d; best = s; }
   }
   return best;
 }
 
-export function drawChart(ctx, state, stars, t) {
-  const canvas = ctx.canvas;
-  drawBackdrop(ctx, stars, t, 0, 0, chartScale(canvas));
-  const s = chartScale(canvas);
-  const ox = (canvas.width - WORLD.w * s) / 2;
-  const oy = (canvas.height - WORLD.h * s) / 2;
+const HAZARD_WORDS = ["calm", "light rocks", "rocky", "brutal rocks"];
 
-  // Sector bands with labels.
-  const bands = [
-    { x0: 0, x1: 560, sector: 0 }, { x0: 560, x1: 990, sector: 1 },
-    { x0: 990, x1: 1300, sector: 2 }, { x0: 1300, x1: 1600, sector: 3 },
-  ];
-  ctx.font = "600 12px sans-serif"; ctx.textAlign = "left";
-  for (const b of bands) {
-    const sec = SECTORS[b.sector];
-    const open = sectorUnlocked(state, b.sector);
-    ctx.fillStyle = open ? hexA(sec.color, 0.05) : "rgba(40,48,80,0.18)";
-    ctx.fillRect(ox + b.x0 * s, oy, (b.x1 - b.x0) * s, WORLD.h * s);
-    ctx.strokeStyle = "rgba(120,140,200,0.25)"; ctx.setLineDash([3, 6]);
-    ctx.beginPath(); ctx.moveTo(ox + b.x0 * s, oy); ctx.lineTo(ox + b.x0 * s, oy + WORLD.h * s); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = open ? sec.color : "#7c8ab3";
-    ctx.fillText(sec.name.toUpperCase() + (open ? "" : "  🔒"), ox + b.x0 * s + 8, oy + 20);
+export function drawChart(ctx, state, stars, t) {
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  ctx.fillStyle = "#05070f"; ctx.fillRect(0, 0, w, h);
+  drawStarfield(ctx, stars, t);
+
+  // Sector nebulae + labels.
+  const sectorCentres = [[300, 520], [800, 500], [1120, 560], [1400, 480]];
+  for (const sec of SECTORS) {
+    const [cx, cy] = toCanvas(sectorCentres[sec.id][0], sectorCentres[sec.id][1]);
+    drawNebula(ctx, sec.id, cx, cy, 300, t);
   }
+  ctx.font = "800 13px sans-serif";
+  for (const sec of SECTORS) {
+    const [cx, cy] = toCanvas(sectorCentres[sec.id][0], sectorCentres[sec.id][1] - 330);
+    ctx.fillStyle = sectorUnlocked(state, sec.id) ? sec.color : "rgba(154,167,199,0.55)";
+    ctx.textAlign = "center";
+    ctx.fillText(sec.name.toUpperCase(), cx, Math.max(20, cy));
+    ctx.font = "600 10px sans-serif";
+    ctx.fillStyle = "rgba(232,236,247,0.6)";
+    ctx.fillText(sectorUnlocked(state, sec.id) ? `samples ${sec.samplePrice} cr` : "LOCKED", cx, Math.max(34, cy + 14));
+    ctx.font = "800 13px sans-serif";
+  }
+  ctx.textAlign = "left";
 
   const here = siteById(state.at);
-  const sel = siteById(state.selected);
-  const hp = worldToChart(canvas, here.x, here.y);
+  const [hx, hy] = toCanvas(here.x, here.y);
 
-  // Fuel-range ring: how far the current tanks can jump.
-  const rangePx = state.fuel * 14 * s * (state.upgrades.engine ? 1.42 : 1);
-  ctx.strokeStyle = "rgba(255,180,84,0.55)"; ctx.lineWidth = 1.6; ctx.setLineDash([7, 6]);
-  ctx.beginPath(); ctx.arc(hp.x, hp.y, rangePx, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = "rgba(255,180,84,0.8)"; ctx.font = "10px sans-serif";
-  ctx.fillText("fuel range", hp.x + rangePx * 0.72, hp.y - rangePx * 0.72);
-
-  // Plotted route to the selected site.
-  if (sel && sel.id !== here.id) {
-    const sp = worldToChart(canvas, sel.x, sel.y);
-    const cost = jumpCost(here, sel, state);
-    const sols = jumpSols(here, sel);
-    const afford = cost <= state.fuel && sectorUnlocked(state, sel.sector);
-    ctx.strokeStyle = afford ? "#ffd97a" : "#ff7d9c";
-    ctx.lineWidth = 2.2; ctx.setLineDash([10, 5]);
-    ctx.lineDashOffset = -t * 22;
-    ctx.beginPath(); ctx.moveTo(hp.x, hp.y); ctx.lineTo(sp.x, sp.y); ctx.stroke();
+  // Fuel range rings: amber = furthest reach, teal = return-safe reach.
+  const reach = reachRadius(state) * SCALE;
+  const depotCost = nearestDepotCost(state, here);
+  const factor = state.upgrades.engine ? 0.7 : 1;
+  const safe = Math.max(0, ((state.fuel - depotCost) * 13) / factor) * SCALE;
+  ctx.strokeStyle = "rgba(255,217,122,0.75)"; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+  ctx.beginPath(); ctx.arc(hx, hy, reach, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = "rgba(255,217,122,0.9)"; ctx.font = "700 10.5px sans-serif";
+  ctx.fillText(`FUEL RANGE · ${state.fuel}`, hx + reach * 0.71, hy - reach * 0.71);
+  if (safe > 24) {
+    ctx.strokeStyle = "rgba(87,230,201,0.55)"; ctx.lineWidth = 1.6; ctx.setLineDash([3, 5]);
+    ctx.beginPath(); ctx.arc(hx, hy, safe, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    const mx = (hp.x + sp.x) / 2, my = (hp.y + sp.y) / 2;
-    ctx.fillStyle = "#0d1430"; ctx.strokeStyle = afford ? "#ffd97a" : "#ff7d9c"; ctx.lineWidth = 1;
-    const label = `${cost} fuel · ${sols} sol${sols > 1 ? "s" : ""} · hazard ${"◆".repeat(sel.hazard)}${"◇".repeat(3 - sel.hazard)}`;
-    ctx.font = "600 11px sans-serif";
-    const w = ctx.measureText(label).width + 14;
-    roundRect(ctx, mx - w / 2, my - 24, w, 18, 6); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = afford ? "#ffd97a" : "#ffb3c2"; ctx.textAlign = "center";
-    ctx.fillText(label, mx, my - 11);
-    ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(87,230,201,0.85)";
+    ctx.fillText("RETURN-SAFE", hx - safe * 0.71 - 30, hy - safe * 0.71 - 6);
+  }
+
+  // Solar-wind lane across the Drift.
+  ctx.strokeStyle = "rgba(183,156,255,0.3)"; ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(...toCanvas(880, 880));
+  ctx.quadraticCurveTo(...toCanvas(1150, 620), ...toCanvas(1420, 760));
+  ctx.stroke();
+  ctx.fillStyle = "rgba(183,156,255,0.8)"; ctx.font = "600 10px sans-serif";
+  ctx.fillText("solar-wind lane →", ...toCanvas(1120, 700));
+
+  // Wormhole link once charted.
+  if (state.surveyed.gyremouth || state.surveyed.crownmouth) {
+    const a = siteById("gyremouth"), b = siteById("crownmouth");
+    ctx.strokeStyle = "rgba(255,125,156,0.5)"; ctx.lineWidth = 1.6; ctx.setLineDash([2, 6]);
+    ctx.beginPath(); ctx.moveTo(...toCanvas(a.x, a.y)); ctx.lineTo(...toCanvas(b.x, b.y)); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Route to the selected site.
+  const sel = siteById(state.selected);
+  if (sel && sel.id !== state.at) {
+    const [sx, sy] = toCanvas(sel.x, sel.y);
+    const route = routeInfo(state, sel);
+    ctx.strokeStyle = route.ok ? "#ffd97a" : "rgba(255,84,112,0.8)";
+    ctx.lineWidth = 2.2; ctx.setLineDash([7, 5]);
+    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(sx, sy); ctx.stroke();
+    ctx.setLineDash([]);
+    const mx = (hx + sx) / 2, my = (hy + sy) / 2;
+    const label = route.wormhole ? "GYRE · free · 1 sol" : `${route.fuel} fuel · ${route.sols} sol${route.sols > 1 ? "s" : ""} · ${HAZARD_WORDS[sel.hazard]}`;
+    ctx.font = "700 11.5px sans-serif";
+    const tw = ctx.measureText(label).width + 16;
+    ctx.fillStyle = "rgba(8,12,30,0.92)";
+    ctx.fillRect(mx - tw / 2, my - 44, tw, 20);
+    ctx.strokeStyle = route.ok ? "#ffd97a" : "#ff5470"; ctx.lineWidth = 1;
+    ctx.strokeRect(mx - tw / 2, my - 44, tw, 20);
+    ctx.fillStyle = route.ok ? "#ffd97a" : "#ff8fa5";
+    ctx.textAlign = "center"; ctx.fillText(label, mx, my - 30); ctx.textAlign = "left";
   }
 
   // Sites.
-  for (const site of SITES) {
-    const p = worldToChart(canvas, site.x, site.y);
-    const r = site.kind === "heart" ? 15 : site.kind === "planet" ? 11 : 9;
-    drawSiteGlyph(ctx, site, p.x, p.y, r, state);
-    const isSel = sel && site.id === sel.id;
-    const isHere = site.id === here.id;
-    ctx.font = isSel ? "bold 12px sans-serif" : "11px sans-serif";
-    ctx.fillStyle = isSel ? "#ffffff" : isHere ? "#ffd97a" : "#b9c4e4";
+  for (const s of SITES) {
+    const [cx, cy] = toCanvas(s.x, s.y);
+    const locked = !sectorUnlocked(state, s.sector);
+    const known = state.scanned[s.id] || state.surveyed[s.id];
+    const r = s.kind === "heart" ? 20 : s.kind === "planet" ? 15 : 13;
+    if (locked) {
+      ctx.fillStyle = "rgba(10,15,34,0.55)";
+      ctx.beginPath(); ctx.arc(cx, cy, r + 7, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.save();
+    if (locked) ctx.globalAlpha = 0.45;
+    drawSiteGlyph(ctx, s, cx, cy, r, state, t);
+    ctx.restore();
+    if (s.id === state.selected) {
+      ctx.strokeStyle = "#ffd97a"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(cx, cy, r + 9 + Math.sin(t * 3) * 1.6, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.font = known ? "700 11px sans-serif" : "600 10.5px sans-serif";
+    ctx.fillStyle = locked ? "rgba(154,167,199,0.7)" : known ? "#e8ecf7" : "rgba(207,216,242,0.75)";
     ctx.textAlign = "center";
-    ctx.fillText(site.name, p.x, p.y + r + 16);
-    if (isSel) {
-      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.6;
-      const pulse = 3 + Math.sin(t * 4) * 1.6;
-      ctx.beginPath(); ctx.arc(p.x, p.y, r + 9 + pulse, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillText(known || locked ? s.name : "· uncharted ·", cx, cy + r + 16);
+    if (known && !state.surveyed[s.id] && !locked) {
+      ctx.font = "600 9.5px sans-serif"; ctx.fillStyle = "rgba(87,230,201,0.85)";
+      ctx.fillText(yieldTeaser(s), cx, cy + r + 28);
     }
     ctx.textAlign = "left";
   }
 
-  // The ship, nose toward the selection.
-  let ang = -Math.PI / 2;
-  if (sel && sel.id !== here.id) ang = Math.atan2(sel.y - here.y, sel.x - here.x);
-  drawShip(ctx, hp.x, hp.y - 20, ang, 1.15, 0, t);
-  ctx.fillStyle = "#ffd97a"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center";
-  ctx.fillText("KESTREL", hp.x, hp.y - 36);
+  // The ship, riding at its current site.
+  drawShip(ctx, hx + 20, hy - 20, -0.5 + Math.sin(t * 0.8) * 0.08, 1.15, false, t);
+  ctx.fillStyle = "#ffd97a"; ctx.font = "700 10px sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("LUMEN OF HOURS", hx + 20, hy - 36);
   ctx.textAlign = "left";
+
+  // Chart legend, bottom-left: teaches the rings at a glance.
+  ctx.fillStyle = "rgba(8,12,30,0.88)";
+  ctx.fillRect(10, h - 58, 252, 48);
+  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(10, h - 58, 252, 48);
+  ctx.font = "600 10.5px sans-serif";
+  ctx.strokeStyle = "#ffd97a"; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(18, h - 42); ctx.lineTo(46, h - 42); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#e8ecf7"; ctx.fillText("amber ring = fuel range", 52, h - 38);
+  ctx.strokeStyle = "#57e6c9"; ctx.setLineDash([3, 4]);
+  ctx.beginPath(); ctx.moveTo(18, h - 24); ctx.lineTo(46, h - 24); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillText("teal ring = can still reach a depot", 52, h - 20);
 }
 
-function hexA(hex, a) {
-  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
-  return `rgba(${r},${g},${b},${a})`;
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function yieldTeaser(site) {
+  const parts = [];
+  const y = site.yield || {};
+  if (y.samples) parts.push(`${y.samples} samples`);
+  if (y.fuel) parts.push(`+${y.fuel} fuel`);
+  if (y.probes) parts.push(`+${y.probes} probes`);
+  if (y.credits) parts.push(`${y.credits} cr`);
+  if (site.key === "driftKey") parts.push("DRIFT KEY");
+  if (site.key === "cinderCipher") parts.push("CINDER CIPHER");
+  if (site.kind === "vault") parts.push("needs 3 star keys");
+  if (site.kind === "wormhole") parts.push("gyre shortcut");
+  return parts.join(" · ");
 }
