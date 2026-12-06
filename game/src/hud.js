@@ -83,10 +83,12 @@ export function updateSectors(sectors) {
 // reserve home, and why this leg matters to the chart.
 export function updateObjective(objective, ship, surveyed, total, hiddenLeft, verdict, why) {
   const main = el('objective-main'), sub = el('objective-sub'), reserve = el('objective-reserve');
+  const chips = el('objective-chips');
   if (surveyed >= total) {
     main.textContent = 'Chart complete — well flown';
     sub.textContent = 'Every site of the Meridian Reach is named.';
     reserve.textContent = '';
+    chips.innerHTML = '';
     return;
   }
   if (ship.surveying) {
@@ -94,6 +96,7 @@ export function updateObjective(objective, ship, surveyed, total, hiddenLeft, ve
     sub.textContent = 'Hold position inside the orbit ring until the ring fills.';
     reserve.textContent = `FUEL ${Math.ceil(ship.fuel)} · HULL ${Math.ceil(ship.hull)}`;
     reserve.className = 'reserve safe';
+    chips.innerHTML = `<span class="obj-chip">PAYS <b>${ship.surveying.data} DATA</b>${ship.surveying.alloys ? ` · <b>${ship.surveying.alloys} ALLOYS</b>` : ''}</span><span class="obj-chip">CHART <b>${surveyed}/${total}</b></span>`;
     return;
   }
   if (objective && verdict) {
@@ -101,18 +104,44 @@ export function updateObjective(objective, ship, surveyed, total, hiddenLeft, ve
     sub.textContent = why || `${objective.kind} — brake inside its orbit ring and press E. Chart ${surveyed}/${total}.`;
     reserve.textContent = `LEG ≈${verdict.out.fuel} FUEL · HOME ≈${verdict.back.fuel} · ${verdict.label}${verdict.out.laneHelps ? ' · WIND WITH YOU' : ''}${verdict.out.laneFights ? ' · WIND AGAINST YOU' : ''}`;
     reserve.className = `reserve ${verdict.level}`;
+    chips.innerHTML = `<span class="obj-chip">DIST <b>${verdict.out.dist}</b></span><span class="obj-chip">ETA <b>~${verdict.out.eta}s</b></span><span class="obj-chip fuel">LEG <b>≈${verdict.out.fuel} FUEL</b></span><span class="obj-chip">PAYS <b>${objective.data} DATA</b>${objective.alloys ? ` · <b>${objective.alloys} ALLOYS</b>` : ''}${objective.fuel ? ` · <b>+${objective.fuel} FUEL</b>` : ''}</span>`;
     return;
   }
   if (hiddenLeft > 0) {
     main.textContent = 'Press Space to scan for contacts';
     sub.textContent = `${hiddenLeft} site${hiddenLeft > 1 ? 's' : ''} still hidden. Fly further out and sweep — chart ${surveyed}/${total}.`;
     reserve.textContent = '';
+    chips.innerHTML = `<span class="obj-chip">HIDDEN <b>${hiddenLeft}</b></span><span class="obj-chip">CHART <b>${surveyed}/${total}</b></span>`;
     return;
   }
   main.textContent = 'All contacts revealed';
   sub.textContent = `Chart ${surveyed}/${total} — pick a site and fly.`;
   reserve.textContent = '';
+  chips.innerHTML = '';
 }
+
+// The sector stamp: the flight's loudest moment, slammed onto the screen.
+let stampTimer = null;
+export function showStamp(big, sub) {
+  el('stamp-big').textContent = big;
+  el('stamp-sub').textContent = sub;
+  const node = el('stamp');
+  node.classList.remove('hidden');
+  node.style.animation = 'none'; void node.offsetWidth; node.style.animation = '';
+  clearTimeout(stampTimer);
+  stampTimer = setTimeout(() => node.classList.add('hidden'), 2600);
+}
+export function hideStamp() { el('stamp').classList.add('hidden'); }
+
+let milestoneTimer = null;
+export function showMilestone(text) {
+  const node = el('milestone');
+  node.textContent = text;
+  node.classList.remove('hidden');
+  clearTimeout(milestoneTimer);
+  milestoneTimer = setTimeout(() => node.classList.add('hidden'), 3000);
+}
+export function hideMilestone() { el('milestone').classList.add('hidden'); }
 
 export function updateCoach(step) {
   for (let i = 1; i <= 4; i++) {

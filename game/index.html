@@ -37,6 +37,7 @@
     <div id="objective-kicker">NEXT OBJECTIVE · <span id="contract-value">SURVEYOR</span></div>
     <div id="objective-main">Press Space to scan for contacts</div>
     <div id="objective-sub">Uncharted sites hide beyond scanner range — fly out and sweep.</div>
+    <div id="objective-chips"></div>
     <div id="objective-reserve" class="reserve"></div>
     <div id="sector-strip"></div>
     <div id="buffs"></div>
@@ -102,9 +103,21 @@
 
 <div id="start" class="overlay start-overlay">
   <div class="panel start-panel">
-    <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7 · FOURTH EDITION</div>
+    <div class="kicker">MERIDIAN SURVEY SERVICE · CONTRACT 7 · FIFTH EDITION</div>
     <h1>STARLIGHT CARTOGRAPHER</h1>
-    <p class="mission-line">Survey all <strong>13 sites</strong> of the uncharted Meridian Reach, sector by sector — and bring the chart home before your tanks run dry.</p>
+    <p class="mission-line">You are the only cartographer in an uncharted star system. Survey all <strong>13 sites</strong> across three sectors — and bring the finished chart home before your tanks run dry.</p>
+    <div class="winlose-strip">
+      <span class="wl win">WIN — chart 13/13 and dock at Port Meridian</span>
+      <span class="wl lose">LOSE — fuel or hull hits zero out in the Reach</span>
+      <span class="wl time">ONE FLIGHT ≈ 8–12 MINUTES</span>
+    </div>
+    <div class="sector-preview" aria-label="The three sectors of the Meridian Reach">
+      <div class="sector-card inner"><b>INNER SHOALS</b><span>5 sites · gentle water</span><span class="sector-bonus">SECTOR BONUS +150</span></div>
+      <div class="sector-arrow">→</div>
+      <div class="sector-card middle"><b>MIDDLE VERGE</b><span>4 sites · wind &amp; giants</span><span class="sector-bonus">SECTOR BONUS +300</span></div>
+      <div class="sector-arrow">→</div>
+      <div class="sector-card outer"><b>OUTER DARK</b><span>4 sites · nebulae &amp; prizes</span><span class="sector-bonus">SECTOR BONUS +500</span></div>
+    </div>
     <div class="promise-strip">YOUR FIRST DISCOVERY LANDS INSIDE 60 SECONDS — LAUNCH SWEEP PINS IT, THE GOLD COMPASS FLIES YOU THERE</div>
     <div class="steps-strip">
       <div class="step-card"><span class="step-num">1</span><b>SCAN</b><span>Space sweeps for hidden planets &amp; sites</span></div>
@@ -133,7 +146,7 @@
       <div><span class="key">1 2 3</span> pick contract · <span class="key">0</span> mute</div>
     </div>
     <button id="launch" type="button">▶ LAUNCH SURVEY</button>
-    <p class="tiny">Keyboard + mouse · works fully offline · every discovery is logged on your chart · S-rank and 12 honours await a clean flight</p>
+    <p class="tiny">Press <span class="key">Enter</span> to launch · keyboard + mouse · works fully offline · every discovery is logged on your chart · S-rank and 12 honours await a clean flight</p>
   </div>
 </div>
 
@@ -160,6 +173,9 @@
     <button id="again" type="button">Fly a new survey (R)</button>
   </div>
 </div>
+
+<div id="stamp" class="hidden" role="status"><div id="stamp-big">SECTOR COMPLETE</div><div id="stamp-sub">Inner Shoals charted · +150</div></div>
+<div id="milestone" class="hidden" role="status"></div>
 
 <div id="paused" class="overlay hidden">
   <div class="panel small-panel">

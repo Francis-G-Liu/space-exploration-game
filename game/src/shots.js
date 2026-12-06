@@ -69,6 +69,10 @@ export function applyShot(shot, api) {
     world.comet.x = ruins.x + 120; world.comet.y = ruins.y + 330;
     world.comet.caught = false;
     const holdX = ship.x, holdY = ship.y;
+    // The Inner Shoals stamp from stageProgress is the cover's headline:
+    // re-assert it every held frame so the portrait catches the flight's
+    // loudest moment — sector banked, beam sweeping, streak lit.
+    hud.showStamp('SECTOR COMPLETE', 'INNER SHOALS CHARTED · +150');
     state.shotHold = () => {
       ship.x = holdX; ship.y = holdY; ship.vx = 0; ship.vy = 0;
       ship.surveying = ruins; ship.surveyProgress = 0.74;
@@ -77,6 +81,7 @@ export function applyShot(shot, api) {
       ship.thrustLevel = 0.55;
       surveyMote(fx, ruins, ship);
       surveyMote(fx, ruins, ship);
+      hud.showStamp('SECTOR COMPLETE', 'INNER SHOALS CHARTED · +150');
     };
     hud.setPrompt(`Surveying ${ruins.name}… 74%`);
   } else if (shot === 'chart') {

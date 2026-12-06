@@ -499,10 +499,17 @@ function drawCompass(ctx, ship, objective, time) {
   const ang = Math.atan2(objective.y - ship.y, objective.x - ship.x);
   const d = Math.round(Math.hypot(objective.x - ship.x, objective.y - ship.y));
   const cx = ship.x + Math.cos(ang) * 64, cy = ship.y + Math.sin(ang) * 64;
+  // Breathing halo: the compass pulses so a first-time pilot's eye lands
+  // on it inside the opening seconds, then settles into a steady guide.
+  const pulse = 0.5 + 0.5 * Math.sin(time * 3.2);
   ctx.save();
+  ctx.strokeStyle = `rgba(242,193,78,${0.25 + 0.45 * pulse})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, cy, 20 + 5 * pulse, 0, Math.PI * 2); ctx.stroke();
   ctx.translate(cx, cy); ctx.rotate(ang);
   ctx.fillStyle = 'rgba(242,193,78,0.95)';
-  ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(-9, -8); ctx.lineTo(-4, 0); ctx.lineTo(-9, 8); ctx.closePath(); ctx.fill();
+  ctx.shadowColor = 'rgba(242,193,78,0.8)'; ctx.shadowBlur = 6 + 8 * pulse;
+  ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-9, -8); ctx.lineTo(-4, 0); ctx.lineTo(-9, 8); ctx.closePath(); ctx.fill();
   ctx.restore();
   ctx.font = '800 11.5px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';

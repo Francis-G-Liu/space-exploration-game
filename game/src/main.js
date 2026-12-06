@@ -89,6 +89,7 @@ function newSurvey() {
   state.lastCause = null;
   hud.clearLog();
   hud.hideEnd(); hud.hideDiscovery(); hud.hideChart(); hud.showPaused(false);
+  hud.hideStamp(); hud.hideMilestone();
   hud.updateCoach(1);
 }
 
@@ -122,6 +123,12 @@ function checkSector(site) {
     state.sectorBonus += sector.bonus;
     audio.playSector();
     log(`<b>${sector.label} complete.</b> Sector bonus +${sector.bonus} score.`, 'gold');
+    // The flight's loudest moment: stamp the sector onto the screen and
+    // ring the site in gold so the finish is felt, not just logged.
+    hud.showStamp('SECTOR COMPLETE', `${sector.label.toUpperCase()} CHARTED · +${sector.bonus}`);
+    burst(state.fx, site.x, site.y, 90, '242,193,78', 320, 1.6, 3.6);
+    burst(state.fx, site.x, site.y, 50, '255,233,176', 200, 1.2, 3);
+    ping(state.fx, site.x, site.y, '242,193,78');
     return `${sector.label} COMPLETE — SECTOR BONUS +${sector.bonus}`;
   }
   return null;
@@ -291,6 +298,15 @@ function handleEvents(events) {
       log(`<b>${site.name}</b> surveyed — ${site.kind}. +${ev.dataGain} data${site.alloys ? `, +${site.alloys} alloys` : ''}${site.fuel ? `, +${site.fuel} fuel` : ''}${ship.streak > 1 ? ` · streak ×${ship.streak}` : ''}.`, 'gold');
       const sectorDone = checkSector(site);
       const nextSite = triangulate(site);
+      // Chart milestones: name the moment so progress feels like a story,
+      // not a counter. The sector stamp already covers sector finishes.
+      const charted = surveyedCount(), chartTotal = surveyableCount(state.world);
+      if (!sectorDone) {
+        if (charted === 1) hud.showMilestone('FIRST SITE CHARTED — 12 TO GO');
+        else if (charted === 5) hud.showMilestone('CHART 5/13 — THE VERGE OPENS UP');
+        else if (charted === 9) hud.showMilestone('CHART 9/13 — ONLY THE OUTER DARK REMAINS');
+        else if (charted === chartTotal - 1) hud.showMilestone('ONE SITE LEFT — BRING THE CHART HOME');
+      }
       state.coachStep = 4; hud.updateCoach(4);
       hud.showDiscovery(site, { surveyed: surveyedCount(), total: surveyableCount(state.world), dataGain: ev.dataGain, boon, nextSite, sectorDone, firstSurvey });
       state.mode = 'discovery';
@@ -462,7 +478,7 @@ if (shot) {
 }
 
 window.__cartographer = {
-  state, startGame, surveyedCount, objective, pickContract,
+  state, startGame, surveyedCount, objective, pickContract, surveySiteInstant,
   // Freeze the frame loop after one final draw — used by the screenshot
   // harness so captures are deterministic stills of real play.
   freezeFrame() {
