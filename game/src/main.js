@@ -2,7 +2,7 @@
 
 import { SITES, siteById, sectorUnlocked, WORMHOLE_PAIR } from "./sites.js";
 import { newRun, rng, applyDelta, addLog, surveyedCount, checkEnding } from "./state.js";
-import { questStates, activeQuest, contractProgress, contractVoid, fillContracts } from "./missions.js";
+import { questStates, activeQuest, contractProgress, contractVoid, fillContracts, RELAY_STAGES, RELAY_NUMERALS, startRelay, relayMet, relayObjective } from "./missions.js";
 import { pickEvent } from "./events.js";
 import { drawChart, chartHitTest, routeInfo } from "./chart.js";
 import { startFlight, stepFlight, drawFlight } from "./flight.js";
@@ -34,9 +34,8 @@ function render() {
   renderAll(state, ui);
 }
 
-// Claims every finished charter step and contract, paying rewards once.
-// Contracts that can no longer be fulfilled (a scanned blind target, a
-// closed gyre window) lapse here and the board refills.
+// Claims finished charter steps, contracts and relay stages, paying
+// each reward once; void contracts lapse and the board refills.
 function claimProgress() {
   for (const q of questStates(state)) {
     if (q.done && !q.claimed) {
@@ -75,10 +74,50 @@ function claimProgress() {
     }
   }
   fillContracts(state);
+  advanceRelay();
 }
 
-// Arrival bookkeeping shared by flight and gyre arrivals: escort pods
-// count as delivered, and Ilo marks first entry into each sector.
+// The relay chain: laid when charter step 1 lands, paid stage by stage,
+// re-laid with fresh marks when a chain completes. A stage surveyed
+// early still counts — the guild pays for the chart, not the order.
+function advanceRelay() {
+  if (!state.relay && state.questsClaimed.q1) {
+    if (startRelay(state)) {
+      const r = state.relay;
+      addLog(state, `RELAY CHAIN ${r.chain} LAID — survey ${siteById(r.nearId).name}, sell ${r.sellNeed} samples, survey ${siteById(r.farId).name}. Paid at every stage.`, "quest");
+      crewSay(state, "relayStart");
+    }
+  }
+  let guard = 0;
+  while (state.relay && relayMet(state) && guard++ < 4) {
+    const r = state.relay;
+    const stageDef = RELAY_STAGES[r.stage];
+    applyDelta(state, stageDef.reward);
+    if (r.stage === 2) {
+      state.stats.relays += 1;
+      state.relay = null;
+      addLog(state, `RELAY COMPLETE — chain ${r.chain} flown: ${siteById(r.nearId).name}, ${r.sellNeed} samples sold, ${siteById(r.farId).name}. ${stageDef.rewardText}.`, "quest");
+      showBanner("RELAY COMPLETE", `${stageDef.rewardText} · chain ${r.chain} flown`);
+      crewSay(state, "relayDone");
+      sfx.quest();
+      if (startRelay(state)) {
+        const n = state.relay;
+        addLog(state, `A fresh relay is laid: survey ${siteById(n.nearId).name}, sell ${n.sellNeed} samples, survey ${siteById(n.farId).name}.`, "quest");
+      }
+    } else {
+      const doneNumeral = RELAY_NUMERALS[r.stage];
+      r.stage += 1;
+      if (r.stage === 1) r.sellBase = state.soldSamples;
+      const next = relayObjective(state);
+      addLog(state, `RELAY ${doneNumeral} COMPLETE — ${stageDef.rewardText}. Next: ${next.text}.`, "quest");
+      showBanner(`RELAY ${doneNumeral} COMPLETE`, `${stageDef.rewardText} · next: ${next.text}`);
+      crewSay(state, "relayStage");
+      sfx.trade();
+    }
+  }
+}
+
+// Arrival bookkeeping: escort pods delivered, Ilo marks new sectors.
 function onArrived(site) {
   for (const c of state.contracts) {
     if (c.kind === "escort" && c.targetId === site.id) c.delivered = true;
@@ -90,6 +129,18 @@ function endIfNeeded() {
   const ending = checkEnding(state);
   if (ending && !state.over) finishExpedition(ending);
   return !!ending;
+}
+
+// After an action: end the run if it ended, else repaint (and maybe
+// interrupt with a chart event at the given odds).
+function settle(eventP) {
+  if (!endIfNeeded()) { render(); if (eventP) maybeEvent(eventP); }
+}
+
+// Log + banner in one breath, for arrivals, surveys and sales.
+function report(banner, sub, logText, kind = "find") {
+  if (logText) addLog(state, logText, kind);
+  showBanner(banner, sub);
 }
 
 function finishExpedition(ending) {
@@ -116,7 +167,7 @@ function maybeEvent(p) {
     addLog(state, text, /−|lost|burst|hail/.test(text) ? "bad" : "find");
     modalOpen = false;
     claimProgress();
-    if (!endIfNeeded()) render();
+    settle();
   });
 }
 
@@ -143,8 +194,7 @@ function scanSelected() {
       .sort((a, b) => Math.hypot(a.x - site.x, a.y - site.y) - Math.hypot(b.x - site.x, b.y - site.y))[0];
     if (near) { state.scanned[near.id] = true; extra = ` Deep scanner also resolves ${near.name}.`; }
   }
-  addLog(state, `Probe away — ${site.name} resolved: ${site.lore}${extra}`, "find");
-  showBanner(`${site.name.toUpperCase()} SCANNED`, "Its haul is on the site card.");
+  report(`${site.name.toUpperCase()} SCANNED`, "Its haul is on the site card.", `Probe away — ${site.name} resolved: ${site.lore}${extra}`);
   claimProgress();
   render();
 }
@@ -161,12 +211,11 @@ function launchSelected() {
     state.at = WORMHOLE_PAIR[from.id];
     state.selected = state.at;
     sfx.launch();
-    addLog(state, `We rode the gyre from ${from.name} to ${site.name} — a heartbeat of violet dark, and the reach folded shut behind us.`, "find");
-    showBanner(`ARRIVED — ${site.name.toUpperCase()}`, "The gyre carried us free.");
+    report(`ARRIVED — ${site.name.toUpperCase()}`, "The gyre carried us free.", `We rode the gyre from ${from.name} to ${site.name} — a heartbeat of violet dark.`);
     crewSayOnce(state, "gyreRide");
     onArrived(site);
     claimProgress();
-    if (!endIfNeeded()) { render(); maybeEvent(0.25); }
+    settle(0.25);
     return;
   }
   state.fuel -= route.fuel;
@@ -174,7 +223,7 @@ function launchSelected() {
   flight = startFlight(state, from, site);
   state.phase = "flight";
   sfx.launch();
-  addLog(state, `Launched from ${from.name} toward ${site.name} (${route.fuel} fuel, ${route.sols} sol${route.sols > 1 ? "s" : ""}).`, "");
+  addLog(state, `Launched ${from.name} → ${site.name} (${route.fuel} fuel, ${route.sols} sol${route.sols > 1 ? "s" : ""}).`, "");
   render();
 }
 
@@ -183,18 +232,15 @@ function arriveFlight(overshot) {
   state.at = to.id;
   state.selected = to.id;
   state.phase = "chart";
-  if (overshot) {
-    applyDelta(state, { fuel: -4 });
-    addLog(state, `Overshot ${to.name} and burned back (−4 fuel). The arrival ring forgives, eventually.`, "bad");
-  } else {
-    addLog(state, `Arrived at ${to.name}. ${state.surveyed[to.id] ? "Already charted — the log remembers." : "Ready to survey."}`, "");
-  }
+  if (overshot) applyDelta(state, { fuel: -4 });
   sfx.arrive();
-  showBanner(`ARRIVED — ${to.name.toUpperCase()}`, state.surveyed[to.id] ? "Already surveyed" : "Survey it, or plot the next jump");
+  report(`ARRIVED — ${to.name.toUpperCase()}`, state.surveyed[to.id] ? "Already surveyed" : "Survey it, or plot the next jump",
+    overshot ? `Overshot ${to.name}, burned back (−4 fuel). The ring forgives.` : `Arrived at ${to.name}. ${state.surveyed[to.id] ? "Already charted — the log remembers." : "Ready to survey."}`,
+    overshot ? "bad" : "");
   flight = null;
   onArrived(to);
   claimProgress();
-  if (!endIfNeeded()) { render(); maybeEvent(0.3); }
+  settle(0.3);
 }
 
 function doSurvey() {
@@ -212,7 +258,7 @@ function doSurvey() {
   render();
 }
 
-// ---- Derelict boarding: approach, three rooms, salvage or withdrawal ----
+// ---- Derelict boarding ----
 
 function beginBoarding() {
   const here = siteById(state.at);
@@ -247,8 +293,7 @@ function finishBoarding() {
   state.phase = "chart";
   if (b.withdrew) {
     applyDelta(state, b.loot);
-    addLog(state, `We withdrew from the ${site.name} with ${b.lootLines.join(", ") || "empty hands"}. She keeps the rest — and her secrets — until we board again.`, "bad");
-    showBanner(`WITHDREW — ${site.name.toUpperCase()}`, b.lootLines.length ? `Salvage kept: ${b.lootLines.join(", ")}` : "Board again when ready");
+    report(`WITHDREW — ${site.name.toUpperCase()}`, b.lootLines.length ? `Salvage kept: ${b.lootLines.join(", ")}` : "Board again when ready", `We withdrew from the ${site.name} with ${b.lootLines.join(", ") || "empty hands"}. She keeps the rest until we board again.`, "bad");
     crewSay(state, "boardingWithdraw");
     sfx.pulseMiss();
   } else {
@@ -259,7 +304,7 @@ function finishBoarding() {
     sfx.survey();
   }
   claimProgress();
-  if (!endIfNeeded()) { render(); maybeEvent(0.3); }
+  settle(0.3);
 }
 
 function completeSurvey() {
@@ -271,7 +316,7 @@ function completeSurvey() {
   if (site.kind === "vault") crewSayOnce(state, "vaultOpen");
   showBanner(`SURVEYED — ${site.name.toUpperCase()}`, lines.join(" · "));
   claimProgress();
-  if (!endIfNeeded()) { render(); maybeEvent(0.35); }
+  settle(0.35);
 }
 
 function beginAnomaly(staged) {
@@ -298,7 +343,7 @@ function pulse() {
     sfx.survey();
     showBanner(`ANOMALY RESOLVED — ${site.name.toUpperCase()}`, lines.join(" · "));
     claimProgress();
-    if (!endIfNeeded()) { render(); maybeEvent(0.3); }
+    settle(0.3);
     return;
   } else if (r === "failed") {
     anomaly = null;
@@ -306,7 +351,7 @@ function pulse() {
     applyDelta(state, { hull: -8 });
     addLog(state, "The anomaly scan collapsed in static (−8 hull). The chord is still there, waiting for a steadier hand.", "bad");
     sfx.pulseMiss();
-    if (!endIfNeeded()) render();
+    settle();
     return;
   }
   render();
@@ -320,7 +365,7 @@ function depotSell() {
   if (gain >= 150) crewSayOnce(state, "sellBig");
   showBanner(`SOLD — +${gain} CREDITS`, "Samples pay more the further out you carry them.");
   claimProgress();
-  if (!endIfNeeded()) render();
+  settle();
 }
 
 function depotBuy(id) {
@@ -339,8 +384,7 @@ function depotUpgrade(id) {
   state.credits -= u.price;
   state.upgrades[id] = true;
   sfx.quest();
-  addLog(state, `Fitted: ${u.label}. The Lumen feels it at once.`, "quest");
-  showBanner("UPGRADE FITTED", u.label);
+  report("UPGRADE FITTED", u.label, `Fitted: ${u.label}. The Lumen feels it at once.`, "quest");
   render();
 }
 
@@ -356,10 +400,12 @@ function bindActionButtons() {
   for (const u of UPGRADES) bind(`act-up-${u.id}`, () => depotUpgrade(u.id));
 }
 
+function hideTitle() { document.getElementById("title-screen").classList.add("hidden"); }
+
 function begin() {
   if (state.phase !== "title") return;
   state.phase = "chart";
-  document.getElementById("title-screen").classList.add("hidden");
+  hideTitle();
   sfx.launch();
   crewSayOnce(state, "start");
   const active = activeQuest(state);
@@ -371,10 +417,10 @@ function newExpedition() {
   state = newRun((seed + Math.floor(Math.random() * 9000) + 1) >>> 0);
   flight = null; survey = null; anomaly = null; boarding = null; modalOpen = false;
   hideModal();
-  document.getElementById("title-screen").classList.add("hidden");
+  hideTitle();
   state.phase = "chart";
   fillContracts(state);
-  addLog(state, "A new charter is sealed: chart 24 sites, complete the 7-step charter, and bring home the First Light.", "quest");
+  addLog(state, "A new charter is sealed: chart 24 sites, finish the 7 steps, bring home the First Light.", "quest");
   api.state = state;
   render();
 }
@@ -458,7 +504,7 @@ function step(dt) {
       applyDelta(state, { hull: -8 });
       addLog(state, "The anomaly scan collapsed in static (−8 hull). The chord is still there, waiting for a steadier hand.", "bad");
       sfx.pulseMiss();
-      if (!endIfNeeded()) render();
+      settle();
     }
   }
 }
@@ -471,8 +517,7 @@ function draw() {
   else drawChart(ctx, state, stars, t);
 }
 
-// Fixed-step simulation: physics advances in 1/60s slices however slow the
-// display runs, so flight and timers keep real time even at a few fps.
+// Fixed-step simulation (1/60s slices), so flight keeps real time.
 const STEP = 1 / 60;
 let acc = 0;
 function loop(ts) {
@@ -491,8 +536,8 @@ function loop(ts) {
 
 // ---- boot ----
 fillContracts(state);
-addLog(state, "Charter sealed: chart 24 sites in 50 sols, complete the 7-step charter, and bring home the First Light.", "quest");
-addLog(state, "Vesper Prime is plotted. The amber ring is our fuel range; the teal ring still reaches a depot.", "");
+addLog(state, "Charter sealed: chart 24 sites in 50 sols, finish the 7 steps, bring home the First Light.", "quest");
+addLog(state, "Vesper Prime is plotted. Amber ring: fuel range. Teal ring: still reaches a depot.", "");
 crewSayOnce(state, "start");
 renderTitleQuest(state);
 render();
@@ -510,7 +555,7 @@ const api = {
     return { current: active ? active.index + 1 : 8, done: Object.keys(state.questsClaimed).length };
   },
   freezeFrame: () => { frozen = true; draw(); },
-  // Screenshot staging: a real flight, advanced mid-lane under thrust.
+  // Screenshot staging: a real flight, mid-lane under thrust.
   stageFlightShot: (fromId, toId) => {
     const from = siteById(fromId), to = siteById(toId);
     state.at = fromId; state.selected = toId;
@@ -530,7 +575,7 @@ window.__cartographer = api;
 
 if (shotName) {
   applyShot(state, shotName, api);
-  if (shotName !== "cover") document.getElementById("title-screen").classList.add("hidden");
+  if (shotName !== "cover") hideTitle();
   renderTitleQuest(state);
   render();
 }

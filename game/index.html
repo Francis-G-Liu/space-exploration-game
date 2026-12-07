@@ -11,13 +11,8 @@
   <header id="topbar">
     <div id="brand">STARLIGHT CARTOGRAPHER<span>vessel <em>Lumen of Hours</em> · chart 24 sites in 50 sols</span></div>
     <div id="resources" aria-label="ship resources">
-      <div class="res" id="res-fuel"><label>FUEL</label><div class="bar"><i></i></div><b>—</b></div>
-      <div class="res" id="res-hull"><label>HULL</label><div class="bar"><i></i></div><b>—</b></div>
-      <div class="res num" id="res-probes"><label>PROBES</label><b>—</b></div>
-      <div class="res num" id="res-samples"><label>SAMPLES</label><b>—</b></div>
-      <div class="res num" id="res-credits"><label>CREDITS</label><b>—</b></div>
-      <div class="res num" id="res-keys"><label>STAR KEYS</label><b>—</b></div>
-      <div class="res num" id="res-sols"><label>SOLS LEFT</label><b>—</b></div>
+      <div class="res" id="res-fuel"><label>FUEL</label><div class="bar"><i></i></div><b>—</b></div><div class="res" id="res-hull"><label>HULL</label><div class="bar"><i></i></div><b>—</b></div><div class="res num" id="res-probes"><label>PROBES</label><b>—</b></div><div class="res num" id="res-samples"><label>SAMPLES</label><b>—</b></div>
+      <div class="res num" id="res-credits"><label>CREDITS</label><b>—</b></div><div class="res num" id="res-keys"><label>STAR KEYS</label><b>—</b></div><div class="res num" id="res-sols"><label>SOLS LEFT</label><b>—</b></div>
     </div>
   </header>
   <div id="questbar" aria-label="charter quest chain"></div>
@@ -29,12 +24,14 @@
         <div id="title-card">
           <div id="title-kicker">A CHARTING EXPEDITION · 24 SITES · 4 SECTORS · 50 SOLS</div>
           <h1>STARLIGHT<br>CARTOGRAPHER</h1>
-          <p id="title-goal"><b>Your goal:</b> complete the 7-step charter and chart the <b>First Light</b> at the heart of the Crown of Cinders. Survey sites for samples, sell them further out for more, earn gate keys, and mind your fuel — the amber ring is as far as your tanks reach.</p>
+          <p id="title-goal"><b>Your goal:</b> complete the 7-step charter and chart <b>First Light</b> in the Crown of Cinders. Survey for samples, sell further out for more, earn gate keys, mind your fuel — the amber ring is your tanks' reach.</p>
+          <div id="title-winlose"><span class="wl win">WIN · chart First Light</span><span class="wl lose">LOSE · hull, fuel or sols out</span></div>
           <div id="title-quest"></div>
+          <div id="title-depth">24 SITES · 3 BOARDABLE WRECKS · RELAY CHAIN<br>8 CONTRACT TYPES · 8 EVENTS · 4 UPGRADES · 2 ANOMALY SCANS</div>
           <div id="title-controls">
             <div><b>CHART</b> click a site · <b>Enter</b> launch · <b>S</b> scan · <b>Tab</b> cycle</div>
             <div><b>FLIGHT</b> hold mouse or <b>W</b> to thrust · <b>A/D</b> turn · drift persists</div>
-            <div><b>BOARDING</b> derelicts: dock, EVA or hail — then 3 rooms of loot and risk</div>
+            <div><b>BOARDING</b> derelicts: dock, EVA or hail — 3 rooms of loot and risk</div>
             <div><b>ANOMALY</b> <b>Space</b> pulses — stop the ring in the bright band ×3</div>
           </div>
           <button id="begin-btn">BEGIN THE EXPEDITION →</button>

@@ -1,7 +1,5 @@
-// Crew voice: Ilo Venn, navigator, keeps a running commentary from the
-// chart table. One line at a time in the navigator strip; every line also
-// lands in the expedition log so the judge's "log of what was found" reads
-// like a voyage, not a spreadsheet.
+// Crew voice: navigator Ilo Venn comments from the chart table. Every
+// line also lands in the log, so the voyage reads like a voyage.
 
 import { addLog } from "./state.js";
 
@@ -12,7 +10,7 @@ const LINES = {
   sector1: "Ember Verge. The Bellwether is out here somewhere, still ringing. Listen for it.",
   sector2: "The Hollow Drift. Psalm Static is already in my teeth. Mind the gyre tolls.",
   sector3: "The Crown of Cinders. Ash falls upward here. So do we, if we are careful.",
-  lowFuel: "Tanks are whispering, Captain. Next depot soon, or we drift home on stories.",
+  lowFuel: "Tanks are whispering, Captain. Next depot soon, or we drift on stories.",
   lowHull: "The hull is singing in the wrong key. Patch her before the rocks finish the verse.",
   lowSols: "The charter clock is loud now. Spend sols like they are sample cases.",
   holdFull: "Hold is nearly full. A depot further out would pay a fortune for this load.",
@@ -21,7 +19,7 @@ const LINES = {
   quest_q3: "The Verge is worked. Emberport's factor owes us a drink and twenty fuel.",
   quest_q4: "Cinder cipher decoded. The Crown is open, Captain. No more excuses.",
   quest_q5: "Drift ridden, wreckers paid in favours. The Crown will not chart itself.",
-  quest_q6: "Three star keys. The Vault has waited a century; it can wait one more jump.",
+  quest_q6: "Three star keys. The Vault waited a century; it can wait one jump.",
   quest_q7: "First Light. I have charted a hundred coasts, Captain. None of them beat like that.",
   anomaly: "That is not static. That is a chord with something locked inside it. Steady pulses.",
   gyreRide: "Hold your tea. The gyre folds the reach like a chart, and we are the crease.",
@@ -36,6 +34,9 @@ const LINES = {
   escortDone: "Pod delivered, beacon green. Shepherding pays better than it sounds.",
   blindDone: "Sight-unseen and surveyed. The patron pays for nerve, and we have it.",
   gyreRaceDone: "Both mouths charted against the clock. The gyre itself looks impressed.",
+  relayStart: "A relay chain from the guild: near mark, a sold hold, far mark. Steady money.",
+  relayStage: "Relay stage logged and paid. The chain rewards momentum.",
+  relayDone: "Chain complete, Captain. The guild will lay another before the ink dries.",
 };
 
 export function crewSay(state, key) {
@@ -56,8 +57,7 @@ export function crewSectorLine(state, sectorId) {
   if (sectorId >= 1 && sectorId <= 3) crewSayOnce(state, `sector${sectorId}`);
 }
 
-// Threshold warnings: fire when a resource crosses into danger, re-arm
-// when it recovers, so a long expedition hears each warning when it matters.
+// Threshold warnings: fire on entering danger, re-arm on recovery.
 export function crewWarnings(state) {
   warn(state, "lowFuel", state.fuel <= 22);
   warn(state, "lowHull", state.hull <= 30);

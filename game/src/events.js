@@ -1,8 +1,15 @@
-// Chart events: small dilemmas that change the next move. Each choice
-// applies a delta and returns the log line that records what happened.
+// Chart events: small dilemmas; each choice applies a delta and
+// returns the log line recording what happened.
 
 import { applyDelta, rng } from "./state.js";
 import { SITES, sectorUnlocked } from "./sites.js";
+
+// Reveal the first n unscanned open sites; returns their names.
+function revealSites(s, n) {
+  const hidden = SITES.filter((x) => !s.scanned[x.id] && sectorUnlocked(s, x.sector)).slice(0, n);
+  for (const x of hidden) s.scanned[x.id] = true;
+  return hidden.map((x) => x.name);
+}
 
 export const EVENTS = [
   {
@@ -25,7 +32,7 @@ export const EVENTS = [
     id: "stowaway", kicker: "UNEXPECTED PASSENGER", title: "A cartographer was hiding in the hold",
     body: "She charted half the Drift before her ship gave out, and she will trade her notes for passage and a modest fee.",
     choices: [
-      { label: "Pay her fee", detail: "−15 credits, reveals 3 sites", apply(s) { applyDelta(s, { credits: -15 }); const hidden = SITES.filter((x) => !s.scanned[x.id] && sectorUnlocked(s, x.sector)).slice(0, 3); for (const x of hidden) s.scanned[x.id] = true; return `Her notes are gold: ${hidden.map((x) => x.name).join(", ") || "nothing new"} revealed on the chart.`; } },
+      { label: "Pay her fee", detail: "−15 credits, reveals 3 sites", apply(s) { applyDelta(s, { credits: -15 }); return `Her notes are gold: ${revealSites(s, 3).join(", ") || "nothing new"} revealed on the chart.`; } },
       { label: "Drop her at the next depot", detail: "+20 credits reward", apply(s) { applyDelta(s, { credits: 20 }); return "The harbour guild pays a finder's fee for returned cartographers: +20 credits. She waved. Probably."; } },
     ],
   },
@@ -47,17 +54,17 @@ export const EVENTS = [
   },
   {
     id: "gardener", kicker: "SEED VAULT DRONE", title: "A gardener tends a drifting vault",
-    body: "An ancient drone circles a seed vault, pruning frost from its hull with infinite patience. It offers a trade in blinking semaphore: specimens for charts.",
+    body: "An ancient drone circles a seed vault, pruning frost with infinite patience. It offers a trade in blinking semaphore: specimens for charts.",
     choices: [
-      { label: "Trade specimens for its charts", detail: "−2 samples, +2 probes, 2 sites revealed", apply(s) { if (s.samples >= 2) { applyDelta(s, { samples: -2, probes: 2 }); const hidden = SITES.filter((x) => !s.scanned[x.id] && sectorUnlocked(s, x.sector)).slice(0, 2); for (const x of hidden) s.scanned[x.id] = true; return `The drone accepts two cases like communion wafers. Its charts resolve ${hidden.map((x) => x.name).join(" and ") || "nothing new"}, and it presses +2 probes into the airlock.`; } applyDelta(s, { probes: 1 }); return "We have no specimens to trade. The drone, after a long pause, gifts us +1 probe anyway. Gardeners are like that."; } },
+      { label: "Trade specimens for its charts", detail: "−2 samples, +2 probes, 2 sites revealed", apply(s) { if (s.samples >= 2) { applyDelta(s, { samples: -2, probes: 2 }); return `The drone accepts two cases like communion wafers. Its charts resolve ${revealSites(s, 2).join(" and ") || "nothing new"}, and it presses +2 probes into the airlock.`; } applyDelta(s, { probes: 1 }); return "We have no specimens to trade. The drone, after a long pause, gifts us +1 probe anyway. Gardeners are like that."; } },
       { label: "Take its spare fuel cell", detail: "+14 fuel, −1 sol coupling it", apply(s) { applyDelta(s, { fuel: 14, sols: -1 }); return "A sol of careful coupling and the cell is ours: +14 fuel. The drone waves a pruning arm as we leave."; } },
     ],
   },
   {
     id: "echo", kicker: "YOUR OWN VOICE", title: "A transmission in your own voice",
-    body: "The comms catch a message in the captain's voice, timestamped next sol: “Mind the quiet between bells. Chart what the static hides.” The log has no record of sending it.",
+    body: "The comms catch a message in the captain's voice, timestamped next sol: “Mind the quiet between bells.” The log has no record of sending it.",
     choices: [
-      { label: "Heed the warning", detail: "−10 fuel detour, 2 sites revealed, +1 probe", apply(s) { applyDelta(s, { fuel: -10, probes: 1 }); const hidden = SITES.filter((x) => !s.scanned[x.id] && sectorUnlocked(s, x.sector)).slice(0, 2); for (const x of hidden) s.scanned[x.id] = true; return `We swing wide of the quiet lane (−10 fuel). The detour's long scan resolves ${hidden.map((x) => x.name).join(" and ") || "nothing new"}, and a derelict buoy yields +1 probe.`; } },
+      { label: "Heed the warning", detail: "−10 fuel detour, 2 sites revealed, +1 probe", apply(s) { applyDelta(s, { fuel: -10, probes: 1 }); return `We swing wide of the quiet lane (−10 fuel). The detour's long scan resolves ${revealSites(s, 2).join(" and ") || "nothing new"}, and a derelict buoy yields +1 probe.`; } },
       { label: "Log it as a curiosity", detail: "+15 credits guild anomaly bounty", apply(s) { applyDelta(s, { credits: 15 }); return "The guild pays a standing bounty for time-slip curiosities: +15 credits. Ilo files it under 'bells, quiet between'."; } },
     ],
   },

@@ -62,31 +62,118 @@ export function activeQuest(state) {
   return idx === -1 ? null : { ...states[idx], index: idx };
 }
 
-// ---- Contract board: three standing offers, refreshed as they are fulfilled ----
+// The site the charter points at: count quests use the nearest
+// unsurveyed site in their sector; key quests use the key-holder.
+export function questTarget(state, quest) {
+  if (!quest) return null;
+  const nearestUnsurveyed = (sector) => {
+    const here = siteById(state.at);
+    // The mark points outward: the site under the ship already has its
+    // own SURVEY button, so the star names the next place to fly.
+    const pool = SITES.filter((s) => s.sector === sector && !state.surveyed[s.id] && s.id !== state.at);
+    if (!pool.length || !here) return null;
+    pool.sort((a, b) => Math.hypot(a.x - here.x, a.y - here.y) - Math.hypot(b.x - here.x, b.y - here.y));
+    return pool[0].id;
+  };
+  switch (quest.id) {
+    case "q1": return nearestUnsurveyed(0);
+    case "q2": return state.surveyed.bell ? null : "bell";
+    case "q3": return nearestUnsurveyed(1);
+    case "q4": return state.surveyed.psalm ? null : "psalm";
+    case "q5": return nearestUnsurveyed(2);
+    case "q6": return nearestUnsurveyed(3);
+    case "q7": return state.surveyed.heart ? null : "heart";
+    default: return null;
+  }
+}
+
+// ---- Relay chain: survey a near mark, sell samples, survey a far mark
+// in another sector; each stage pays, finished chains re-lay heavier.
+// Marks are picked by distance (no RNG), so seeded runs replay exactly. ----
+
+export const RELAY_STAGES = [
+  { id: "mark1", reward: { credits: 30 }, rewardText: "+30 credits" },
+  { id: "sell", reward: { credits: 40, fuel: 12 }, rewardText: "+40 credits, +12 fuel" },
+  { id: "mark2", reward: { credits: 90, probes: 2 }, rewardText: "+90 credits, +2 probes" },
+];
+
+export const RELAY_NUMERALS = ["I", "II", "III"];
+
+function relayCandidates(state) {
+  return SITES.filter((s) =>
+    sectorUnlocked(state, s.sector) && !state.surveyed[s.id] && s.id !== state.at &&
+    ["planet", "station", "derelict", "anomaly"].includes(s.kind));
+}
+
+export function startRelay(state) {
+  const here = siteById(state.at);
+  const cands = relayCandidates(state);
+  if (!here || cands.length < 2) { state.relay = null; return null; }
+  const byDist = [...cands].sort((a, b) =>
+    Math.hypot(a.x - here.x, a.y - here.y) - Math.hypot(b.x - here.x, b.y - here.y));
+  const near = byDist[0];
+  const farPool = byDist.filter((s) => s.sector !== near.sector);
+  const far = (farPool.length ? farPool : byDist.slice(1))[farPool.length ? farPool.length - 1 : byDist.length - 2];
+  state.relay = {
+    stage: 0, nearId: near.id, farId: far.id,
+    sellNeed: 4 + state.stats.relays * 2, sellBase: state.soldSamples,
+    chain: state.stats.relays + 1,
+  };
+  return state.relay;
+}
+
+export function relayMet(state) {
+  const r = state.relay;
+  if (!r) return false;
+  if (r.stage === 0) return !!state.surveyed[r.nearId];
+  if (r.stage === 1) return state.soldSamples - r.sellBase >= r.sellNeed;
+  return !!state.surveyed[r.farId];
+}
+
+// Current relay stage in player words; targetId null while selling.
+export function relayObjective(state) {
+  const r = state.relay;
+  if (!r) return null;
+  if (r.stage === 0) return { text: `Survey ${siteById(r.nearId).name}`, targetId: r.nearId, sub: "" };
+  if (r.stage === 1) {
+    const got = Math.max(0, Math.min(r.sellNeed, state.soldSamples - r.sellBase));
+    return { text: `Sell ${r.sellNeed} samples`, targetId: null, sub: `${got}/${r.sellNeed} sold` };
+  }
+  return { text: `Survey ${siteById(r.farId).name}`, targetId: r.farId, sub: "" };
+}
+
+// ---- Contract board: three offers, refreshed as they are fulfilled ----
 
 const CONTRACT_KINDS = ["haul", "surveyKind", "scan", "visit", "surveySector", "escort", "blind", "gyre"];
 
-// A blind-survey target must still be unscanned and unsurveyed; anything
-// else and the patron's nerve test is already spoiled.
+const pick = (state, arr) => arr[Math.floor(rng(state) * arr.length)];
+const openDepots = (state, notAt) => SITES.filter((s) =>
+  s.kind === "depot" && sectorUnlocked(state, s.sector) && (!notAt || s.id !== state.at));
+
+// A blind target must still be unscanned and unsurveyed.
 function blindTarget(state) {
   const open = SITES.filter((s) =>
     sectorUnlocked(state, s.sector) && !state.scanned[s.id] && !state.surveyed[s.id] &&
     s.id !== state.at && ["planet", "derelict", "station"].includes(s.kind));
-  return open.length ? open[Math.floor(rng(state) * open.length)] : null;
+  return open.length ? pick(state, open) : null;
+}
+
+function visitContract(state, seq) {
+  const open = SITES.filter((s) => sectorUnlocked(state, s.sector) && !state.surveyed[s.id] && s.id !== state.at);
+  const target = open.length ? pick(state, open) : siteById("vesper");
+  return { id: `c${seq}`, kind: "visit", title: `Chart ${target.name}`, need: 1, targetId: target.id, base: 0, reward: { credits: 40 }, rewardText: "+40 credits" };
 }
 
 function makeContract(state) {
-  const kind = CONTRACT_KINDS[Math.floor(rng(state) * CONTRACT_KINDS.length)];
+  const kind = pick(state, CONTRACT_KINDS);
   const seq = ++state.contractSeq;
   if (kind === "haul") {
-    const depots = SITES.filter((s) => s.kind === "depot" && sectorUnlocked(state, s.sector));
-    const depot = depots[Math.floor(rng(state) * depots.length)];
+    const depot = pick(state, openDepots(state, false));
     const n = 3 + Math.floor(rng(state) * 3);
     return { id: `c${seq}`, kind, title: `Haul ${n} samples to ${depot.name}`, need: n, targetId: depot.id, base: state.soldSamples, reward: { credits: 25 + n * 6 }, rewardText: `+${25 + n * 6} credits` };
   }
   if (kind === "surveyKind") {
-    const kinds = ["planet", "derelict", "station", "anomaly"];
-    const k = kinds[Math.floor(rng(state) * kinds.length)];
+    const k = pick(state, ["planet", "derelict", "station", "anomaly"]);
     const label = { planet: "a planet", derelict: "a derelict", station: "a station", anomaly: "an anomaly" }[k];
     return { id: `c${seq}`, kind, title: `Survey ${label}`, need: 1, targetKind: k, base: countKind(state, k), reward: { credits: 35, probes: 1 }, rewardText: "+35 credits, +1 probe" };
   }
@@ -94,14 +181,9 @@ function makeContract(state) {
     const n = 2 + Math.floor(rng(state) * 2);
     return { id: `c${seq}`, kind, title: `Scan ${n} uncharted sites`, need: n, base: scannedCount(state), reward: { credits: 30 }, rewardText: "+30 credits" };
   }
-  if (kind === "visit") {
-    const open = SITES.filter((s) => sectorUnlocked(state, s.sector) && !state.surveyed[s.id] && s.id !== state.at);
-    const target = open.length ? open[Math.floor(rng(state) * open.length)] : siteById("vesper");
-    return { id: `c${seq}`, kind, title: `Chart ${target.name}`, need: 1, targetId: target.id, base: 0, reward: { credits: 40 }, rewardText: "+40 credits" };
-  }
+  if (kind === "visit") return visitContract(state, seq);
   if (kind === "escort") {
-    const depots = SITES.filter((s) => s.kind === "depot" && sectorUnlocked(state, s.sector) && s.id !== state.at);
-    const depot = depots[Math.floor(rng(state) * depots.length)];
+    const depot = pick(state, openDepots(state, true));
     return { id: `c${seq}`, kind, title: `Escort a cargo pod to ${depot.name}`, need: 1, targetId: depot.id, delivered: false, reward: { credits: 55, fuel: 10 }, rewardText: "+55 credits, +10 fuel" };
   }
   if (kind === "blind") {
@@ -113,12 +195,8 @@ function makeContract(state) {
     return { id: `c${seq}`, kind: "scan", title: `Scan ${n} uncharted sites`, need: n, base: scannedCount(state), reward: { credits: 30 }, rewardText: "+30 credits" };
   }
   if (kind === "gyre") {
-    // The race needs both mouths reachable: Drift and Crown both open.
-    if (!state.keys.driftKey || !state.keys.cinderCipher) {
-      const open = SITES.filter((s) => sectorUnlocked(state, s.sector) && !state.surveyed[s.id] && s.id !== state.at);
-      const target = open.length ? open[Math.floor(rng(state) * open.length)] : siteById("vesper");
-      return { id: `c${seq}`, kind: "visit", title: `Chart ${target.name}`, need: 1, targetId: target.id, base: 0, reward: { credits: 40 }, rewardText: "+40 credits" };
-    }
+    // The race needs both mouths reachable (Drift + Crown open).
+    if (!state.keys.driftKey || !state.keys.cinderCipher) return visitContract(state, seq);
     const mouths = (state.surveyed.gyremouth ? 1 : 0) + (state.surveyed.crownmouth ? 1 : 0);
     if (mouths >= 2) {
       return { id: `c${seq}`, kind: "haul", title: "Haul 4 samples to Gyre Market", need: 4, targetId: "gyre", base: state.soldSamples, reward: { credits: 49 }, rewardText: "+49 credits" };
@@ -153,8 +231,8 @@ export function fillContracts(state) {
   while (state.contracts.length < 3) state.contracts.push(makeContract(state));
 }
 
-// Contracts that can no longer be fulfilled: a blind survey whose target
-// got scanned, a gyre race whose window closed. Returns the log line.
+// Unfulfillable contracts (scanned blind target, closed gyre window):
+// returns the lapse log line, or null while the offer still stands.
 export function contractVoid(state, c) {
   if (c.kind === "blind" && state.scanned[c.targetId] && !state.surveyed[c.targetId]) {
     return `CONTRACT VOID — ${siteById(c.targetId).name} was scanned; the patron wanted a sight-unseen survey. The board draws a fresh offer.`;

@@ -1,6 +1,6 @@
-// Run state for one expedition: resources, chart knowledge, keys and the log.
+// Run state: resources, chart knowledge, keys, log.
 
-import { SITES, sectorUnlocked, jumpCost } from "./sites.js";
+import { SITES, sectorUnlocked, jumpCost, wormholeReady } from "./sites.js";
 
 export const START = { fuel: 80, hull: 100, probes: 5, samples: 0, credits: 50, sols: 50 };
 export const BASE_CAPS = { fuel: 140, hull: 100, probes: 12, samples: 40 };
@@ -27,14 +27,15 @@ export function newRun(seed) {
     starKeys: 0,
     upgrades: { engine: false, plating: false, scanner: false, tanks: false },
     contracts: [], contractsDone: 0, contractSeq: 0,
+    relay: null,
     log: [], questsClaimed: {}, soldSamples: 0,
     blindSurveyed: {}, crewSeen: {}, crewLine: "",
-    stats: { jumps: 0, scans: 0, hits: 0, eventsSeen: 0, surveys: 0, bestSale: 0, boardings: 0, escorts: 0 },
+    stats: { jumps: 0, scans: 0, hits: 0, eventsSeen: 0, surveys: 0, bestSale: 0, boardings: 0, escorts: 0, relays: 0 },
     phase: "title", over: false, ending: null, lastEventId: "",
   };
 }
 
-// Small deterministic RNG so a run replays identically from its seed.
+// Deterministic RNG: a run replays identically from its seed.
 export function rng(state) {
   state.rngState = (state.rngState * 1664525 + 1013904223) >>> 0;
   return state.rngState / 4294967296;
@@ -70,13 +71,12 @@ export function scannedCount(state) {
   return Object.values(state.scanned).filter(Boolean).length;
 }
 
-// Sites surveyed without a probe scan first — the blind-survey contracts
-// pay for exactly this nerve.
+// Sites surveyed with no probe scan first (blind contracts pay for it).
 export function blindSurveyCount(state) {
   return Object.values(state.blindSurveyed).filter(Boolean).length;
 }
 
-// Score with a readable breakdown for the debrief.
+// Score with a readable debrief breakdown.
 export function finalScore(state) {
   const quests = Object.keys(state.questsClaimed).length;
   const lines = [
@@ -89,6 +89,7 @@ export function finalScore(state) {
     ["Star keys ×75", state.starKeys * 75],
     ["Derelicts boarded ×50", state.stats.boardings * 50],
     ["Blind surveys ×30", blindSurveyCount(state) * 30],
+    ["Relays completed ×60", state.stats.relays * 60],
     ["Vault opened", state.surveyed.vault ? 300 : 0],
     ["First Light charted", state.surveyed.heart ? 500 : 0],
   ];
@@ -104,7 +105,7 @@ export function gradeFor(score, won) {
   return "D";
 }
 
-// Honours: small seals that reward different ways of flying the reach.
+// Honours: seals for different ways of flying the reach.
 export function honours(state) {
   const surveyed = surveyedCount(state);
   return [
@@ -121,6 +122,7 @@ export function honours(state) {
     { id: "wreckdiver", label: "WRECK DIVER", earned: state.stats.boardings >= 3 },
     { id: "shepherd", label: "POD SHEPHERD", earned: state.stats.escorts >= 1 },
     { id: "blind", label: "SIGHT-UNSEEN", earned: blindSurveyCount(state) >= 2 },
+    { id: "relay", label: "RELAY RUNNER", earned: state.stats.relays >= 1 },
   ];
 }
 
@@ -133,13 +135,15 @@ export function checkEnding(state) {
   return null;
 }
 
-// Stranded: no affordable jump to any open site, and no depot remedy at hand.
+// Stranded: no affordable jump out, and no remedy at hand.
 function isStranded(state) {
   const here = SITES.find((s) => s.id === state.at);
   if (!here) return false;
-  // An unsurveyed site may still yield the fuel or cargo that saves the run.
+  // An unsurveyed site may still yield saving fuel or cargo.
   if (!state.surveyed[here.id]) return false;
   if (here.kind === "depot" && (state.samples > 0 || state.credits >= 12)) return false;
+  // A charted gyre mouth is a free way out, whatever the tanks say.
+  if (wormholeReady(state, here)) return false;
   let minCost = Infinity;
   for (const s of SITES) {
     if (s.id === here.id) continue;

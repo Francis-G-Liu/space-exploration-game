@@ -1,7 +1,6 @@
-// Flight: thrust-and-drift physics between two sites, with asteroid hazards,
-// a solar-wind lane, engine particles and hull-strike feedback.
+// Flight: thrust-and-drift physics, asteroids, solar wind, particles.
 
-import { drawStarfield, drawShip, drawAsteroid, drawSiteGlyph, drawNebula } from "./scenes.js";
+import { drawStarfield, drawShip, drawAsteroid, drawSiteGlyph, drawNebula, disc, ring, hudBox, clearSky } from "./scenes.js";
 
 export function startFlight(state, from, to) {
   const dist = Math.hypot(to.x - from.x, to.y - from.y);
@@ -28,7 +27,7 @@ export function startFlight(state, from, to) {
   };
 }
 
-// Returns "hit" | "arrived" | "overshot" | null for the caller to react to.
+// Returns "hit" | "arrived" | "overshot" | null.
 export function stepFlight(f, dt, input) {
   f.time += dt;
   f.shake = Math.max(0, f.shake - dt * 3);
@@ -56,9 +55,8 @@ export function stepFlight(f, dt, input) {
       });
     }
   }
-  // Solar wind lane: a steady sideways push the pilot must crab against.
-  f.vy += f.wind * dt * 0.55;
-  // Drift: velocity persists, gently damped so the ship stays controllable.
+  f.vy += f.wind * dt * 0.55; // solar wind: crab against it
+  // Drift persists, gently damped.
   const damp = Math.pow(0.42, dt);
   f.vx *= damp; f.vy *= damp;
   f.x += f.vx * dt; f.y += f.vy * dt;
@@ -96,10 +94,9 @@ export function stepFlight(f, dt, input) {
 
 export function drawFlight(ctx, state, f, stars, t) {
   const w = ctx.canvas.width, h = ctx.canvas.height;
-  ctx.fillStyle = "#05070f"; ctx.fillRect(0, 0, w, h);
+  clearSky(ctx);
   const camX = Math.max(0, Math.min(f.lane - w + 120, f.x - 300));
-  // Two parallax sheets in the destination sector's tint: far stars crawl,
-  // near stars sweep past, so speed is visible even in empty space.
+  // Two parallax sheets in the destination tint, so speed stays visible.
   drawStarfield(ctx, stars, t, camX, 0, 0.12, f.to.sector, 2);
   drawStarfield(ctx, stars, t, camX, 0, 0.4, f.to.sector, 1);
   drawNebula(ctx, f.to.sector, w * 0.75, h * 0.4, 320, t);
@@ -112,20 +109,16 @@ export function drawFlight(ctx, state, f, stars, t) {
   // Solar wind lane arrows.
   ctx.strokeStyle = "rgba(87,230,201,0.35)"; ctx.lineWidth = 2;
   for (let wx = 220; wx < f.lane; wx += 190) {
-    const wy = 300 + Math.sin(t * 2 + wx * 0.01) * 6;
+    const wy = 300 + Math.sin(t * 2 + wx * 0.01) * 6, tip = wy + f.wind * 0.9, back = tip - Math.sign(f.wind) * 9;
     ctx.beginPath();
-    ctx.moveTo(wx, wy - f.wind * 0.9);
-    ctx.lineTo(wx, wy + f.wind * 0.9);
-    ctx.lineTo(wx - 6, wy + f.wind * 0.9 - Math.sign(f.wind) * 9);
-    ctx.moveTo(wx, wy + f.wind * 0.9);
-    ctx.lineTo(wx + 6, wy + f.wind * 0.9 - Math.sign(f.wind) * 9);
+    ctx.moveTo(wx, wy - f.wind * 0.9); ctx.lineTo(wx, tip);
+    ctx.lineTo(wx - 6, back); ctx.moveTo(wx, tip); ctx.lineTo(wx + 6, back);
     ctx.stroke();
   }
   ctx.fillStyle = "rgba(87,230,201,0.8)"; ctx.font = "600 10.5px sans-serif";
   ctx.fillText(f.wind > 0 ? "solar wind ↓ crab against it" : "solar wind ↑ crab against it", 220, 42);
 
-  // Engine trail: a tapering ribbon of light behind the ship, brighter
-  // under thrust, so drift and burn read at a glance.
+  // Engine trail: a tapering ribbon, brighter under thrust.
   if (f.trail.length > 2) {
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     for (let pass = 0; pass < 2; pass++) {
@@ -150,23 +143,17 @@ export function drawFlight(ctx, state, f, stars, t) {
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 26, sy); ctx.stroke();
     }
   }
-  for (const p of f.particles) {
-    ctx.fillStyle = p.spark ? `rgba(255,170,90,${p.life * 1.6})` : `rgba(255,200,120,${p.life})`;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.spark ? 2 : 2.6, 0, Math.PI * 2); ctx.fill();
-  }
+  for (const p of f.particles) disc(ctx, p.x, p.y, p.spark ? 2 : 2.6, p.spark ? `rgba(255,170,90,${p.life * 1.6})` : `rgba(255,200,120,${p.life})`);
 
   // Departure and arrival sites.
   drawSiteGlyph(ctx, f.from, 90, 300, 16, state, t);
   const ax = f.lane - 70;
-  // Arrival ring: pulse rings contracting into the gate, chevrons turning.
+  // Arrival ring: pulses contracting into the gate, chevrons turning.
   for (let i = 0; i < 3; i++) {
     const phase = (t * 0.7 + i / 3) % 1;
-    ctx.strokeStyle = `rgba(87,230,201,${0.5 * (1 - phase)})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(ax, 300, 46 + (1 - phase) * 44, 0, Math.PI * 2); ctx.stroke();
+    ring(ctx, ax, 300, 46 + (1 - phase) * 44, `rgba(87,230,201,${0.5 * (1 - phase)})`);
   }
-  ctx.strokeStyle = "#57e6c9"; ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.arc(ax, 300, 46 + Math.sin(t * 3) * 3, 0, Math.PI * 2); ctx.stroke();
+  ring(ctx, ax, 300, 46 + Math.sin(t * 3) * 3, "#57e6c9", 2.6);
   for (let i = 0; i < 4; i++) {
     const a = t * 0.9 + (i / 4) * Math.PI * 2;
     const cxp = ax + Math.cos(a) * 56, cyp = 300 + Math.sin(a) * 56;
@@ -185,7 +172,7 @@ export function drawFlight(ctx, state, f, stars, t) {
   for (const r of f.rocks) drawAsteroid(ctx, r, t);
   drawShip(ctx, f.x, f.y, f.angle, 1.4, f.thrust, t);
 
-  // Guidance arrow toward the arrival ring.
+  // Guidance arrow to the arrival ring.
   const dx = ax - f.x, dy = 300 - f.y;
   const dist = Math.hypot(dx, dy);
   if (dist > 120) {
@@ -206,16 +193,12 @@ export function drawFlight(ctx, state, f, stars, t) {
 
   // Flight HUD strip.
   const speed = Math.hypot(f.vx, f.vy);
-  ctx.fillStyle = "rgba(10,16,40,0.88)";
-  ctx.fillRect(12, 12, 356, 54);
-  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(12, 12, 356, 54);
+  hudBox(ctx, 12, 12, 356, 54);
   ctx.fillStyle = "#e8ecf7"; ctx.font = "700 13px sans-serif";
   ctx.fillText(`→ ${f.to.name}`, 22, 33);
   ctx.fillStyle = "#9aa7c7"; ctx.font = "11.5px sans-serif";
   ctx.fillText(`speed ${speed.toFixed(0)} · ${f.thrust ? "burning" : "drifting"} · hull strikes ${f.hits} · ${Math.max(0, Math.round(dist))} to arrival`, 22, 52);
-  ctx.fillStyle = "rgba(10,16,40,0.88)";
-  ctx.fillRect(w - 252, 12, 240, 54);
-  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(w - 252, 12, 240, 54);
+  hudBox(ctx, w - 252, 12, 240, 54);
   ctx.fillStyle = "#ffd97a"; ctx.font = "700 12px sans-serif";
   ctx.fillText("hold mouse / W — thrust", w - 240, 33);
   ctx.fillStyle = "#9aa7c7"; ctx.font = "11.5px sans-serif";

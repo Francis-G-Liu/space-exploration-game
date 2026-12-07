@@ -1,10 +1,22 @@
 // Surveying: the landing sweep, the anomaly pulse scan, and depot trade.
 
 import { applyDelta, addLog } from "./state.js";
-import { drawSurfaceScene, drawSiteGlyph, drawStarfield, drawNebula } from "./scenes.js";
+import { drawSurfaceScene, drawSiteGlyph, drawStarfield, drawNebula, ring, hudBox, clearSky } from "./scenes.js";
 import { SECTORS } from "./sites.js";
 
-// ---- Survey sweep: a 1.4s landing scan, then the haul lands in the log ----
+// One haul wording for site cards, chart teasers and boarding salvage.
+export function haulParts(y, plus = false) {
+  const p = plus ? "+" : "";
+  const parts = [];
+  if (y.samples) parts.push(`${p}${y.samples} samples`);
+  if (y.fuel) parts.push(`+${y.fuel} fuel`);
+  if (y.probes) parts.push(`+${y.probes} probes`);
+  if (y.hull) parts.push(`+${y.hull} hull`);
+  if (y.credits) parts.push(`${p}${y.credits} credits`);
+  return parts;
+}
+
+// ---- Survey sweep: 1.4s landing scan, then the haul lands ----
 
 export function startSurvey(site) {
   return { site, progress: 0, done: false };
@@ -19,9 +31,7 @@ export function stepSurvey(sv, dt) {
 export function drawSurvey(ctx, state, sv, t) {
   drawSurfaceScene(ctx, sv.site, t, sv.progress);
   const w = ctx.canvas.width;
-  ctx.fillStyle = "rgba(10,16,40,0.88)";
-  ctx.fillRect(12, 12, 380, 56);
-  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(12, 12, 380, 56);
+  hudBox(ctx, 12, 12, 380, 56);
   ctx.fillStyle = "#e8ecf7"; ctx.font = "700 14px sans-serif";
   ctx.fillText(`SURVEYING ${sv.site.name.toUpperCase()}`, 22, 35);
   ctx.fillStyle = "#9aa7c7"; ctx.font = "11.5px sans-serif";
@@ -31,8 +41,7 @@ export function drawSurvey(ctx, state, sv, t) {
   ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(12, ctx.canvas.height - 24, w - 24, 10);
 }
 
-// Applies a site's yield (and gate key) and returns readable haul lines.
-// `extra` merges boarding salvage ({delta, lines}) into the same haul.
+// Applies a site's yield + gate key; `extra` merges boarding salvage.
 export function surveyHaul(state, site, extra = null) {
   const lines = [];
   const y = site.yield || {};
@@ -46,8 +55,7 @@ export function surveyHaul(state, site, extra = null) {
     for (const [k, v] of Object.entries(extra.delta || {})) delta[k] = (delta[k] || 0) + v;
     for (const line of extra.lines || []) lines.push(`boarding salvage: ${line}`);
   }
-  // Recorded before the survey marks the site scanned: blind-survey
-  // contracts pay for surveying a site no probe ever resolved.
+  // Recorded pre-scan: blind contracts pay for unscanned surveys.
   state.blindSurveyed[site.id] = !state.scanned[site.id];
   applyDelta(state, delta);
   if (site.key === "driftKey" && !state.keys.driftKey) {
@@ -65,7 +73,7 @@ export function surveyHaul(state, site, extra = null) {
   return lines;
 }
 
-// ---- Anomaly pulse scan: stop the expanding ring in the bright band ×3 ----
+// ---- Anomaly pulse scan: stop the ring in the gold band ×3 ----
 
 export function startAnomaly(state, site) {
   return {
@@ -106,7 +114,7 @@ export function pulseAnomaly(a) {
 
 export function drawAnomaly(ctx, state, a, stars, t) {
   const w = ctx.canvas.width, h = ctx.canvas.height;
-  ctx.fillStyle = "#05070f"; ctx.fillRect(0, 0, w, h);
+  clearSky(ctx);
   drawStarfield(ctx, stars, t);
   drawNebula(ctx, a.site.sector, w / 2, h / 2, 340, t);
   const cx = w / 2, cy = h / 2 - 10;
@@ -115,22 +123,17 @@ export function drawAnomaly(ctx, state, a, stars, t) {
   drawSiteGlyph(ctx, a.site, cx, cy, 92, state, t);
   // Bright band + expanding pulse ring.
   const maxR = 190;
-  ctx.strokeStyle = "rgba(255,217,122,0.95)"; ctx.lineWidth = 16;
-  ctx.beginPath(); ctx.arc(cx, cy, maxR * ((a.bandLo + a.bandHi) / 2), 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = "rgba(255,217,122,0.25)"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(cx, cy, maxR * a.bandLo, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx, cy, maxR * a.bandHi, 0, Math.PI * 2); ctx.stroke();
+  ring(ctx, cx, cy, maxR * ((a.bandLo + a.bandHi) / 2), "rgba(255,217,122,0.95)", 16);
+  ring(ctx, cx, cy, maxR * a.bandLo, "rgba(255,217,122,0.25)");
+  ring(ctx, cx, cy, maxR * a.bandHi, "rgba(255,217,122,0.25)");
   const inBand = a.ring >= a.bandLo && a.ring <= a.bandHi;
-  ctx.strokeStyle = inBand ? "#57e6c9" : "#e8ecf7"; ctx.lineWidth = 3.4;
-  ctx.beginPath(); ctx.arc(cx, cy, Math.max(4, maxR * a.ring), 0, Math.PI * 2); ctx.stroke();
+  ring(ctx, cx, cy, Math.max(4, maxR * a.ring), inBand ? "#57e6c9" : "#e8ecf7", 3.4);
   if (a.flash > 0) {
     ctx.fillStyle = a.flashKind === "hit" ? `rgba(87,230,201,${a.flash * 0.14})` : `rgba(255,84,112,${a.flash * 0.14})`;
     ctx.fillRect(0, 0, w, h);
   }
   // HUD.
-  ctx.fillStyle = "rgba(10,16,40,0.9)";
-  ctx.fillRect(12, 12, 430, 66);
-  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(12, 12, 430, 66);
+  hudBox(ctx, 12, 12, 430, 66);
   ctx.fillStyle = "#e8ecf7"; ctx.font = "700 14px sans-serif";
   ctx.fillText(`ANOMALY SCAN — ${a.site.name.toUpperCase()}`, 22, 36);
   ctx.font = "12px sans-serif"; ctx.fillStyle = "#9aa7c7";
@@ -139,9 +142,7 @@ export function drawAnomaly(ctx, state, a, stars, t) {
   ctx.fillText(`PULSE ${a.hits}/3`, 22, 74);
   ctx.fillStyle = "#ff8fa5"; ctx.font = "700 12px sans-serif";
   ctx.fillText(`misses ${a.misses}/5`, 120, 74);
-  ctx.fillStyle = "rgba(10,16,40,0.9)";
-  ctx.fillRect(w - 272, 12, 260, 66);
-  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(w - 272, 12, 260, 66);
+  hudBox(ctx, w - 272, 12, 260, 66);
   ctx.fillStyle = c.color; ctx.font = "700 12px sans-serif";
   ctx.fillText(a.site.key === "cinderCipher" ? "prize: the CINDER CIPHER" : "prize: anomaly samples", w - 260, 36);
   ctx.fillStyle = "#9aa7c7"; ctx.font = "11.5px sans-serif";

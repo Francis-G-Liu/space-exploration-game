@@ -32,8 +32,7 @@ export function bindInput(canvas, input, hooks) {
   canvas.addEventListener("pointerdown", (e) => {
     const [x, y] = toCanvas(e);
     input.pointerDown = true; input.pointerX = x; input.pointerY = y;
-    // Capture the pointer so steering keeps working when it slides off the
-    // canvas edge mid-flight; release happens on pointerup, not on leave.
+    // Capture the pointer so steering survives sliding off-canvas.
     try { canvas.setPointerCapture(e.pointerId); } catch { /* older engines */ }
     syncKeys();
     hooks.onPointerDown(x, y);

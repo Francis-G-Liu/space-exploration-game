@@ -1,32 +1,31 @@
-// Derelict boarding: at the three dead ships, surveying means going
-// inside. Choose an approach (dock, EVA, or hail with a probe), then work
-// three rooms of risk and reward. Withdraw at any room and keep the
-// salvage; finish the third room and the site is surveyed, gate keys and
-// all. Outcomes roll on the run's seeded RNG, so a run replays exactly.
+// Derelict boarding: approach (dock / EVA / hail), then three rooms of
+// risk and reward. Withdraw keeps the salvage; finishing room 3 surveys
+// the ship. Outcomes roll on the seeded RNG, so a run replays exactly.
 
 import { rng, applyDelta, addLog } from "./state.js";
 import { SECTORS } from "./sites.js";
-import { drawStarfield, drawNebula, drawShip, hexA } from "./scenes.js";
+import { drawStarfield, drawNebula, drawShip, hexA, disc, hudBox, clearSky } from "./scenes.js";
+import { haulParts } from "./survey.js";
 
-// Approach trade-offs: dock is steady, EVA reaches sealed lockers at a
-// price in risk, hail spends a probe to map the wreck before entering.
+// Approaches: dock steady, EVA bonus salvage at higher risk, hail maps
+// the wreck with a probe so mishap risks are priced in the open.
 export const APPROACHES = [
   { id: "dock", label: "Dock at the ring", detail: "slow and steady — mishap risk halved", riskMul: 0.5, bonus: null },
   { id: "eva", label: "EVA on a tether", detail: "exposed, but sealed lockers open: bonus salvage each room, mishap risk up", riskMul: 1.4, bonus: { samples: 1 } },
   { id: "hail", label: "Hail with a probe", detail: "spend 1 probe to map stress fractures — mishap risk quartered, risks shown", riskMul: 0.25, bonus: null, probe: true },
 ];
 
-// Room choices: loot lands on success; a mishap roll can cost hull (and
-// sometimes still yields a consolation). Every room also offers withdrawal.
+// Room choices: loot on success; mishaps cost hull, sometimes with a
+// consolation. Withdrawal is always on offer.
 const BOARDINGS = {
   bell: {
-    intro: "The Bellwether hangs silent but for her bell, tolling once a minute in the solar wind. Her drift key sleeps in the nav shrine, three decks in.",
+    intro: "The Bellwether hangs silent but for her bell, tolling in the solar wind. Her drift key sleeps in the nav shrine, three decks in.",
     rooms: [
       {
         name: "The Torn Chapel", text: "Pews drift in a slow procession. Something glints under the altar cloth.",
         choices: [
           { label: "Search the pews", loot: { samples: 1, credits: 10 }, risk: 0.12, mishap: { hull: -4 }, ok: "Under the altar cloth: a sealed case of communion silver, still bright. +1 sample, +10 credits.", bad: "A pew, rotten through, folds under the searcher (−4 hull). The glint was only foil." },
-          { label: "Climb the bell rope", loot: { credits: 20, probes: 1 }, risk: 0.28, mishap: { hull: -8, credits: 8 }, ok: "The rope leads to the ringer's loft: a cash tin and a charged probe. +20 credits, +1 probe.", bad: "The rope parts at the top (−8 hull). The falling tin still spills +8 credits." },
+          { label: "Climb the bell rope", loot: { credits: 20, probes: 1 }, risk: 0.28, mishap: { hull: -8, credits: 8 }, ok: "The rope leads to the ringer's loft: cash tin, charged probe. +20 credits, +1 probe.", bad: "The rope parts at the top (−8 hull). The falling tin still spills +8 credits." },
         ],
       },
       {
@@ -56,7 +55,7 @@ const BOARDINGS = {
         ],
       },
       {
-        name: "Coolant Vaults", text: "Tanks of blue ice that was once the ship's blood. Some still hold pressure.",
+        name: "Coolant Vaults", text: "Tanks of blue ice that was once the ship's blood. Some hold pressure.",
         choices: [
           { label: "Drain a coolant cell", loot: { fuel: 14, samples: 1 }, risk: 0.3, mishap: { hull: -8, fuel: 5 }, ok: "Refined on the spot: +14 fuel and a case of coolant salts. The vault exhales.", bad: "A cell vents sideways (−8 hull). We still bottle +5 fuel from the spill." },
           { label: "Salvage the chart tubes", loot: { credits: 25, samples: 1 }, risk: 0.15, mishap: { hull: -5 }, ok: "Brass tubes of hand-drawn charts, collectors' gold. +25 credits, +1 sample.", bad: "A tube rack topples in slow motion (−5 hull). The charts, annoyingly, are pulp." },
@@ -72,7 +71,7 @@ const BOARDINGS = {
     ],
   },
   secondbell: {
-    intro: "The Second Bell, sister to the Bellwether, broken on the Crown's outer reef. Her bell has no clapper. The silence is the loudest thing aboard.",
+    intro: "The Second Bell, sister to the Bellwether, broken on the Crown's reef. Her bell has no clapper; the silence is the loudest thing aboard.",
     rooms: [
       {
         name: "The Broken Reef Dock", text: "Reef growth has grown through the docking ring like slow coral through a ribcage.",
@@ -92,7 +91,7 @@ const BOARDINGS = {
         name: "The Captain's Crypt", text: "The captain kept her strongbox and her log in the same sealed niche. The niche is still sealed.",
         choices: [
           { label: "Take the captain's strongbox", loot: { credits: 50, samples: 2 }, risk: 0.35, mishap: { hull: -10, credits: 15 }, ok: "Pay chests and specimen cases, sealed against exactly this day. +50 credits, +2 samples.", bad: "The niche was trapped with a spring ram (−10 hull). +15 credits spill from the cracked lid." },
-          { label: "Leave an offering, take the log", loot: { probes: 2, credits: 20 }, risk: 0.05, mishap: { hull: -3, credits: 10 }, ok: "We leave a sample case on the altar and take the log: routes, wrecks, warnings. +2 probes, +20 credits.", bad: "The niche seal sighs out a century of dust (−3 hull). The log's last pages still read: +10 credits." },
+          { label: "Leave an offering, take the log", loot: { probes: 2, credits: 20 }, risk: 0.05, mishap: { hull: -3, credits: 10 }, ok: "We leave a sample case on the altar and take the log. +2 probes, +20 credits.", bad: "The niche seal sighs out a century of dust (−3 hull). The log's last pages still read: +10 credits." },
         ],
       },
     ],
@@ -111,8 +110,8 @@ export function startBoarding(state, site) {
   };
 }
 
-// The choices on offer right now: three approaches, then per-room choices
-// plus withdrawal. Hail shows each room choice's true mishap risk.
+// Choices on offer: approaches, then room choices + withdrawal.
+// Hail shows true mishap risks.
 export function boardingChoices(state, b) {
   if (!b.approach) {
     return APPROACHES.map((a) => ({
@@ -140,13 +139,7 @@ function effectiveRisk(b, choice) {
 }
 
 function lootText(loot) {
-  const parts = [];
-  if (loot.samples) parts.push(`+${loot.samples} samples`);
-  if (loot.fuel) parts.push(`+${loot.fuel} fuel`);
-  if (loot.probes) parts.push(`+${loot.probes} probes`);
-  if (loot.hull) parts.push(`+${loot.hull} hull`);
-  if (loot.credits) parts.push(`+${loot.credits} credits`);
-  return parts.join(", ");
+  return haulParts(loot, true).join(", ");
 }
 
 function addLoot(b, delta) {
@@ -161,9 +154,8 @@ function refreshLootLines(b) {
   if (text) b.lootLines.push(text);
 }
 
-// Resolves one boarding choice. Returns "approach" | "room" | "done" |
-// "withdrew". Loot accumulates in b.loot; the caller applies it (with the
-// site's survey haul on completion, alone on withdrawal).
+// Resolves one choice: "approach" | "room" | "done" | "withdrew".
+// Loot accumulates in b.loot; the caller applies it on exit.
 export function chooseBoarding(state, b, index) {
   if (!b.approach) {
     const a = APPROACHES[index];
@@ -190,9 +182,8 @@ export function chooseBoarding(state, b, index) {
   }
   const choice = room.choices[index];
   const mishap = choice.risk > 0 && rng(state) < effectiveRisk(b, choice);
-  // Hull changes land at once (a wreck can kill you mid-boarding, and a
-  // rest should heal before the next room); cargo accumulates as salvage
-  // and is only truly yours when you leave the wreck.
+  // Hull lands at once (a wreck can kill mid-boarding); cargo is salvage
+  // until you leave.
   const settle = (delta) => {
     const { hull, ...cargo } = delta || {};
     if (hull) applyDelta(state, { hull });
@@ -219,12 +210,12 @@ export function chooseBoarding(state, b, index) {
   return "room";
 }
 
-// The boarding scene: the dead ship in cross-section, rooms lighting up
-// as the party works deeper, the Lumen docked or tethered alongside.
+// Boarding scene: the wreck in cross-section, rooms lighting up as the
+// party works deeper, the Lumen docked or tethered alongside.
 export function drawBoarding(ctx, state, b, stars, t) {
   const w = ctx.canvas.width, h = ctx.canvas.height;
   const c = SECTORS[b.site.sector];
-  ctx.fillStyle = "#05070f"; ctx.fillRect(0, 0, w, h);
+  clearSky(ctx);
   drawStarfield(ctx, stars, t, 0, 0, 1, b.site.sector);
   drawNebula(ctx, b.site.sector, w * 0.5, h * 0.42, 340, t);
 
@@ -263,21 +254,16 @@ export function drawBoarding(ctx, state, b, stars, t) {
     ctx.fillText(rooms[i].name.replace(/^The /, ""), rx + rw / 2, ry + 31);
     if (cleared) { ctx.font = "bold 15px sans-serif"; ctx.fillStyle = "#57e6c9"; ctx.fillText("✓", rx + rw / 2, ry + rh - 10); }
     if (current) {
-      // Party lamps moving inside the room.
       for (let k = 0; k < 3; k++) {
         const lx = rx + rw * (0.3 + 0.2 * k) + Math.sin(t * 1.4 + k * 2.1) * 6;
         const ly = ry + rh * 0.62 + Math.cos(t * 1.1 + k) * 4;
-        ctx.fillStyle = "#fff3d6";
-        ctx.beginPath(); ctx.arc(lx, ly, 2.6, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "rgba(255,240,190,0.18)";
-        ctx.beginPath(); ctx.arc(lx, ly, 9, 0, Math.PI * 2); ctx.fill();
+        disc(ctx, lx, ly, 9, "rgba(255,240,190,0.18)");
+        disc(ctx, lx, ly, 2.6, "#fff3d6");
       }
     }
     ctx.textAlign = "left";
   }
-  // Blinking beacon on the wreck.
-  ctx.fillStyle = Math.sin(t * 2.4) > 0 ? "#ff5470" : "rgba(255,84,112,0.25)";
-  ctx.beginPath(); ctx.arc(hw * 0.97, hh * 0.3, 3.4, 0, Math.PI * 2); ctx.fill();
+  disc(ctx, hw * 0.97, hh * 0.3, 3.4, Math.sin(t * 2.4) > 0 ? "#ff5470" : "rgba(255,84,112,0.25)");
   ctx.restore();
 
   // The Lumen alongside: docked clamp or EVA tether.
@@ -291,10 +277,7 @@ export function drawBoarding(ctx, state, b, stars, t) {
   ctx.fillText(b.approach && b.approach.id === "eva" ? "EVA TETHER" : "LUMEN OF HOURS", sx, sy - 20);
   ctx.textAlign = "left";
 
-  // HUD strip: where we are, what we carry.
-  ctx.fillStyle = "rgba(10,16,40,0.9)";
-  ctx.fillRect(12, 12, 470, 62);
-  ctx.strokeStyle = "#2c3a66"; ctx.strokeRect(12, 12, 470, 62);
+  hudBox(ctx, 12, 12, 470, 62);
   ctx.fillStyle = "#e8ecf7"; ctx.font = "700 14px sans-serif";
   ctx.fillText(`BOARDING — ${b.site.name.toUpperCase()}`, 22, 36);
   ctx.font = "12px sans-serif"; ctx.fillStyle = "#9aa7c7";
@@ -306,10 +289,9 @@ export function drawBoarding(ctx, state, b, stars, t) {
   // Room progress pips.
   for (let i = 0; i < 3; i++) {
     const px = w - 150 + i * 44, py = 34;
-    ctx.beginPath(); ctx.arc(px, py, 13, 0, Math.PI * 2);
-    ctx.fillStyle = b.approach && i < b.room ? "#57e6c9" : b.approach && i === b.room ? "#ffd97a" : "#141d3d";
-    ctx.fill();
-    ctx.strokeStyle = "#3a4d8f"; ctx.stroke();
+    disc(ctx, px, py, 13, b.approach && i < b.room ? "#57e6c9" : b.approach && i === b.room ? "#ffd97a" : "#141d3d");
+    ctx.strokeStyle = "#3a4d8f"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(px, py, 13, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = "#0a0f22"; ctx.font = "800 11px sans-serif"; ctx.textAlign = "center";
     ctx.fillText(String(i + 1), px, py + 4);
     ctx.textAlign = "left";
